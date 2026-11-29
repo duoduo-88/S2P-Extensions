@@ -117,14 +117,22 @@ A controller trigger starts a macro when you hold a button combination on the
 controller.
 
 1. Select a macro and choose **Set Trigger...**.
-2. Check the buttons to hold together, for example **BACK** + **R_STK**, and
-   select **OK**. **Clear** removes the macro's trigger.
-3. Make sure **Controller trigger** is checked (on by default).
-4. Hold the combination to play the macro; hold it again while it plays to
-   stop.
+2. Check the buttons to hold together, for example **BACK** + **R_STK**.
+3. Choose what the combination does, and select **OK**. **Clear** removes the
+   macro's trigger.
+
+   | Option | What it does |
+   |---|---|
+   | **Press** (default) | Plays the macro the **Repeat** number of times. Press the combination again while it plays to stop. |
+   | **Hold to repeat** | Repeats the macro for as long as you hold the combination, and stops the moment you let go of any of its buttons. **Repeat** is ignored; **Loop gap ms** still separates the repeats. |
+
+4. Make sure **Controller trigger** is checked (on by default).
+5. Use the combination on the controller. **Trigger** shows the combination,
+   followed by **(hold to repeat)** for that option.
 
 - Trigger buttons still reach the game. Choose a combination the game does
-  not use, ideally two or more buttons.
+  not use, ideally two or more buttons. With **Hold to repeat** the game sees
+  them held the whole time.
 - A combination can belong to only one macro. When several match at once, the
   one with the most buttons wins.
 - Triggers are not detected while recording.

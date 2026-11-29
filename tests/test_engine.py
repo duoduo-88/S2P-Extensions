@@ -203,16 +203,16 @@ class RecorderTests(unittest.TestCase):
 
 
 class TriggerMonitorTests(unittest.TestCase):
-    def run_script(self, frames, triggers):
+    def run_script(self, frames, triggers, events=("press",)):
         """Feed frames straight into process(): deterministic, no thread timing."""
-        monitor = engine.TriggerMonitor(lambda: {}, lambda name: None)
+        monitor = engine.TriggerMonitor(lambda: {}, lambda event, name: None)
         monitor.set_triggers(triggers)
         fired = []
         for number, buttons in enumerate(frames, start=1):
             for _repeat in range(2):  # a repeated poll of the same frame is ignored
-                name = monitor.process({"frame": number, "buttons": buttons})
-                if name is not None:
-                    fired.append(name)
+                for event, name in monitor.process({"frame": number, "buttons": buttons}):
+                    if event in events:
+                        fired.append(name if len(events) == 1 else (event, name))
         return fired
 
     def test_thread_reports_triggers(self):
@@ -224,18 +224,26 @@ class TriggerMonitorTests(unittest.TestCase):
             counter["frame"] += 1
             return {"frame": counter["frame"], "buttons": next(frames)}
 
-        monitor = engine.TriggerMonitor(get_input, fired.append, poll_seconds=0.001)
+        monitor = engine.TriggerMonitor(
+            get_input, lambda event, name: fired.append((event, name)), poll_seconds=0.001)
         monitor.set_triggers({"Combo": ("A", "B")})
         monitor.start()
         deadline = time.monotonic() + 2
-        while not fired and time.monotonic() < deadline:
+        while len(fired) < 2 and time.monotonic() < deadline:
             time.sleep(0.005)
         monitor.stop()
-        self.assertEqual(fired, ["Combo"])
+        self.assertEqual(fired, [("press", "Combo"), ("release", "Combo")])
 
     def test_fires_once_per_press_on_the_rising_edge(self):
         frames = [[], ["BACK"], ["BACK", "Y"], ["BACK", "Y"], ["BACK"], ["BACK", "Y"], []]
         self.assertEqual(self.run_script(frames, {"Dash": ("BACK", "Y")}), ["Dash", "Dash"])
+
+    def test_reports_the_release_when_any_trigger_button_is_let_go(self):
+        frames = [[], ["BACK", "Y"], ["BACK", "Y", "A"], ["BACK"], [], ["BACK", "Y"], []]
+        fired = self.run_script(frames, {"Dash": ("BACK", "Y")}, events=("press", "release"))
+        self.assertEqual(fired, [
+            ("press", "Dash"), ("release", "Dash"), ("press", "Dash"), ("release", "Dash"),
+        ])
 
     def test_the_largest_matching_combination_wins(self):
         frames = [[], ["BACK", "Y", "X"], []]

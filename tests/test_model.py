@@ -145,6 +145,23 @@ class TriggerFileTests(unittest.TestCase):
             library.save(Macro("Plain", [Step(10)]))
             self.assertEqual(library.triggers(), {"Dash": ("Y", "BACK")})
 
+    def test_trigger_mode_round_trip(self):
+        hold = Macro("Mash", [Step(10, ("A",))], trigger=("BACK", "Y"), trigger_mode="hold")
+        data = hold.to_dict()
+        self.assertEqual(data["trigger_mode"], "hold")
+        self.assertEqual(Macro.from_dict(data).trigger_mode, "hold")
+        # The default is not written, so older macro files stay unchanged.
+        plain = Macro("Dash", [Step(10)], trigger=("A", "B")).to_dict()
+        self.assertNotIn("trigger_mode", plain)
+        self.assertEqual(Macro.from_dict(plain).trigger_mode, "press")
+        with tempfile.TemporaryDirectory() as folder:
+            library = MacroLibrary(Path(folder))
+            library.save(hold)
+            self.assertEqual(library.trigger_settings(), {"Mash": (("Y", "BACK"), "hold")})
+        data["trigger_mode"] = "turbo"
+        with self.assertRaises(MacroFormatError):
+            Macro.from_dict(data)
+
     def test_bad_trigger_is_rejected(self):
         data = Macro("x", [Step(10)]).to_dict()
         for bad in ("A", ["TURBO"]):

@@ -251,10 +251,11 @@ TRIGGER_POLL_SECONDS = 0.01
 class TriggerMonitor:
     """Watch S2P's pre-merge output for macro trigger combinations.
 
-    ``on_trigger(name)`` is called from this thread on the rising edge of a
-    combination (every button held, which was not the case one frame
-    earlier).  When several combinations match, the largest one wins, so
-    BACK+Y+X is not also reported as BACK+Y.
+    ``on_trigger(event, name)`` is called from this thread with ``"press"``
+    on the rising edge of a combination (every button held, which was not the
+    case one frame earlier) and ``"release"`` when a combination that was held
+    no longer is.  When several combinations are pressed at once, the largest
+    one wins, so BACK+Y+X is not also reported as BACK+Y.
     """
 
     def __init__(self, get_input, on_trigger, poll_seconds=TRIGGER_POLL_SECONDS):
@@ -287,18 +288,24 @@ class TriggerMonitor:
     _last_frame = None
 
     def process(self, reply):
-        """Handle one ``get_input`` reply; return the triggered macro name or None."""
+        """Handle one ``get_input`` reply; return its ``[(event, name), ...]``."""
         frame = reply.get("frame", 0)
         if not frame or frame == self._last_frame:
-            return None
+            return []
         self._last_frame = frame
         held = frozenset(reply.get("buttons", ()))
         held_before, self._held_before = self._held_before, held
+        events = [
+            ("release", name) for name, buttons in sorted(self._triggers.items())
+            if buttons <= held_before and not buttons <= held
+        ]
         matches = [
             (len(buttons), name) for name, buttons in self._triggers.items()
             if buttons <= held and not buttons <= held_before
         ]
-        return max(matches)[1] if matches else None
+        if matches:
+            events.append(("press", max(matches)[1]))
+        return events
 
     def _run(self):
         while not self._stop.is_set():
@@ -307,7 +314,6 @@ class TriggerMonitor:
             except Exception as exc:  # S2P went away; the app restarts us
                 self.error = exc
                 return
-            name = self.process(reply)
-            if name is not None:
-                self._on_trigger(name)
+            for event, name in self.process(reply):
+                self._on_trigger(event, name)
             self._stop.wait(self._poll)

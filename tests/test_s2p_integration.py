@@ -107,7 +107,8 @@ class S2PIntegrationTests(unittest.TestCase):
         client = self.client(capabilities=("input", "read"))
         client.connect()
         fired = []
-        monitor = TriggerMonitor(client.get_input, fired.append, poll_seconds=0.002)
+        monitor = TriggerMonitor(
+            client.get_input, lambda event, name: fired.append((event, name)), poll_seconds=0.002)
         monitor.set_triggers({"Dash": ("BACK", "Y")})
         monitor.start()
         self.addCleanup(monitor.stop)
@@ -116,7 +117,7 @@ class S2PIntegrationTests(unittest.TestCase):
             for _ in range(frames):
                 self.physical_frame(wButtons=buttons)
                 time.sleep(0.004)
-        self.assertEqual(fired, ["Dash"])
+        self.assertEqual(fired, [("press", "Dash"), ("release", "Dash")])
 
     def test_record_without_read_permission_is_refused(self):
         self.enable()  # read not allowed in S2P

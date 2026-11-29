@@ -72,10 +72,16 @@ EN = {
     "設定觸發鍵...": "Set Trigger...",
     "設定觸發鍵": "Set Trigger",
     "清除": "Clear",
-    "同時按住這些手把按鍵即播放「{name}」，播放中再按一次則停止。": (
-        "Hold these controller buttons together to play \"{name}\"; press them again while it "
-        "plays to stop."
+    "同時按住這些手把按鍵即播放「{name}」。": (
+        "Hold these controller buttons together to play \"{name}\"."
     ),
+    "按一下：依重複次數播放，播放中再按一次停止": (
+        "Press: play it the Repeat number of times; press again while it plays to stop"
+    ),
+    "按住連發：按住時不停重複播放，放開立即停止": (
+        "Hold to repeat: repeat it while held; stop the moment you let go"
+    ),
+    "（按住連發）": " (hold to repeat)",
     "觸發鍵仍會傳給遊戲，請選擇遊戲中用不到的組合（建議兩個以上按鍵，例如 BACK + R_STK）。": (
         "Trigger buttons still reach the game, so pick a combination the game does not use "
         "(two or more buttons, for example BACK + R_STK)."

@@ -321,15 +321,36 @@ class MacroAppTests(unittest.TestCase):
         self.assertEqual(self.app._triggers, {"Long": ("Y", "BACK")})
         self.pump(0.2)
         self.assertIsNotNone(self.app._trigger_monitor)  # read is granted
-        self.app._trigger_events.put("Long")  # what the monitor reports
+        self.app._trigger_events.put(("press", "Long"))  # what the monitor reports
         self.pump(0.2)
         self.assertEqual(self.app.macro.name, "Long")
         self.assertTrue(self.app.player.running)
         self.assertEqual(self.app.trigger_label.cget("text"), "Y + BACK")
-        self.app._trigger_events.put("Long")  # same combination again: stop
+        self.app._trigger_events.put(("release", "Long"))  # letting go keeps it playing
+        self.pump(0.2)
+        self.assertTrue(self.app.player.running)
+        self.app._trigger_events.put(("press", "Long"))  # same combination again: stop
         self.pump(0.2)
         self.assertFalse(self.app.player.running)
         self.assertEqual(self.app.connection.client.released, 1)
+
+    def test_hold_trigger_repeats_until_the_combination_is_let_go(self):
+        self.app.settings.loops = 1
+        MacroLibrary(self.data / "macros").save(
+            Macro("Mash", [Step(20, ("A",))], trigger=("BACK", "Y"), trigger_mode="hold"))
+        self.app.refresh_macro_list("Buttons")
+        self.assertEqual(self.app._hold_triggers, {"Mash"})
+        self.app._trigger_events.put(("press", "Mash"))
+        self.pump(0.3)  # far longer than one 20 ms pass plus the loop gap
+        self.assertEqual(self.app.macro.name, "Mash")
+        self.assertEqual(self.app.trigger_label.cget("text"), "Y + BACK (hold to repeat)")
+        self.assertTrue(self.app.player.running)
+        self.assertGreater(self.app.connection.client.states.count((("A",), None)), 2)
+        self.app._trigger_events.put(("release", "Mash"))
+        self.pump(0.2)
+        self.assertFalse(self.app.player.running)
+        self.assertEqual(self.app.connection.client.released, 1)
+        self.assertEqual(self.app.settings.loops, 1)  # the Repeat setting is untouched
 
     def test_trigger_monitor_needs_read_permission(self):
         MacroLibrary(self.data / "macros").save(Macro("T", [Step(30)], trigger=("A", "B")))

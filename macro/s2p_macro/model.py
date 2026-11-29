@@ -19,6 +19,10 @@ MIN_STEP_MS = 1
 MAX_STEP_MS = 600_000
 MAX_STEPS = 100_000
 NEUTRAL_STICK = (0, 0)
+# "press": the trigger plays the macro once (Repeat times) and stops it when
+# pressed again.  "hold": the macro repeats while the trigger is held and
+# stops when it is let go.
+TRIGGER_MODES = ("press", "hold")
 
 
 class MacroFormatError(ValueError):
@@ -116,6 +120,7 @@ class Macro:
     steps: list = field(default_factory=list)
     # Controller buttons that, held together, start (or stop) this macro.
     trigger: tuple = ()
+    trigger_mode: str = "press"
 
     @property
     def total_ms(self):
@@ -136,6 +141,8 @@ class Macro:
         }
         if self.trigger:
             data["trigger"] = list(canonical_buttons(self.trigger))
+        if self.trigger_mode != "press":
+            data["trigger_mode"] = self.trigger_mode
         return data
 
     @classmethod
@@ -153,10 +160,15 @@ class Macro:
         trigger = data.get("trigger", [])
         if not isinstance(trigger, list):
             raise MacroFormatError("trigger must be a list of buttons")
+        # Older files have no trigger_mode; older tools ignore it.
+        trigger_mode = data.get("trigger_mode", "press")
+        if trigger_mode not in TRIGGER_MODES:
+            raise MacroFormatError(f"trigger_mode must be one of {', '.join(TRIGGER_MODES)}")
         return cls(
             name=name,
             steps=[Step.from_dict(item) for item in steps],
             trigger=canonical_buttons(trigger),
+            trigger_mode=trigger_mode,
         )
 
 
@@ -256,8 +268,8 @@ class MacroLibrary:
     def delete(self, name):
         self.path_for(name).unlink(missing_ok=True)
 
-    def triggers(self):
-        """``{macro name: trigger buttons}`` for every macro that has one."""
+    def trigger_settings(self):
+        """``{macro name: (trigger buttons, trigger mode)}`` for every macro that has one."""
         found = {}
         if not self.folder.is_dir():
             return found
@@ -267,8 +279,12 @@ class MacroLibrary:
             except (OSError, ValueError):
                 continue
             if macro.trigger:
-                found[macro.name] = macro.trigger
+                found[macro.name] = (macro.trigger, macro.trigger_mode)
         return found
+
+    def triggers(self):
+        """``{macro name: trigger buttons}`` for every macro that has one."""
+        return {name: buttons for name, (buttons, _mode) in self.trigger_settings().items()}
 
     def rename(self, old, new):
         macro = self.load(old)

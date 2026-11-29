@@ -89,8 +89,10 @@ sticks** to record the sticks too.
 1. Select a macro, choose **Set Trigger...**, and check the controller buttons
    to hold together (for example BACK + R_STK).
 2. Check **Controller trigger** (on by default).
-3. Hold that combination on the controller to start playback; press it again
-   while it plays to stop.
+3. Hold that combination on the controller to start playback. With **Press**
+   (default) it plays the Repeat number of times and stops when you press the
+   combination again. With **Hold to repeat** it repeats while you hold the
+   combination and stops when you let go.
 
 - It needs **Allow reading controller state** in S2P's Extensions list; the
   status area says so when the permission is missing.

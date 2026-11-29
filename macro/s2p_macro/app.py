@@ -242,6 +242,9 @@ class MacroApp:
         self._trigger_monitor = None
         self._trigger_events = queue.SimpleQueue()
         self._triggers = {}
+        self._hold_triggers = set()  # macros whose trigger repeats while held
+        self._hold_active = None     # the hold trigger now playing its macro
+        self._play_loops = self.settings.loops
         self._connection_state = ("connecting", "")
         # Closing S2P closes this tool too (a connector restart does not).
         self.connection = connection_factory(
@@ -772,7 +775,9 @@ class MacroApp:
     # -- macros -------------------------------------------------------------------
 
     def refresh_macro_list(self, select=None):
-        self._triggers = self.library.triggers()
+        triggers = self.library.trigger_settings()
+        self._triggers = {name: buttons for name, (buttons, _mode) in triggers.items()}
+        self._hold_triggers = {name for name, (_buttons, mode) in triggers.items() if mode == "hold"}
         if self._trigger_monitor is not None:
             self._trigger_monitor.set_triggers(self._triggers)
         names = self.library.names()
@@ -804,10 +809,10 @@ class MacroApp:
 
     def _show_trigger(self):
         trigger = self.macro.trigger if self.macro else ()
-        self.trigger_label.configure(
-            text=" + ".join(trigger) if trigger else self.tr("未設定"),
-            foreground="" if trigger else "#888888",
-        )
+        text = " + ".join(trigger) if trigger else self.tr("未設定")
+        if trigger and self.macro.trigger_mode == "hold":
+            text += self.tr("（按住連發）")
+        self.trigger_label.configure(text=text, foreground="" if trigger else "#888888")
 
     def edit_trigger(self):
         if self.macro is None or self._busy():
@@ -818,7 +823,7 @@ class MacroApp:
         dialog = self._dialog(tr("設定觸發鍵"))
         frame = ttk.Frame(dialog, padding=14)
         frame.pack(fill="both", expand=True)
-        ttk.Label(frame, text=tr("同時按住這些手把按鍵即播放「{name}」，播放中再按一次則停止。")
+        ttk.Label(frame, text=tr("同時按住這些手把按鍵即播放「{name}」。")
                   .format(name=self.macro.name), wraplength=self._px(420),
                   justify="left").grid(row=0, column=0, sticky="w")
         grid = ttk.Frame(frame)
@@ -828,10 +833,19 @@ class MacroApp:
             pressed[name] = tk.BooleanVar(value=name in self.macro.trigger)
             ttk.Checkbutton(grid, text=name, variable=pressed[name]).grid(
                 row=index // 5, column=index % 5, sticky="w", padx=(0, 12), pady=1)
+        mode = tk.StringVar(value=self.macro.trigger_mode)
+        modes = ttk.Frame(frame)
+        modes.grid(row=2, column=0, sticky="w", pady=(10, 0))
+        for row, (value, label) in enumerate((
+            ("press", "按一下：依重複次數播放，播放中再按一次停止"),
+            ("hold", "按住連發：按住時不停重複播放，放開立即停止"),
+        )):
+            ttk.Radiobutton(modes, text=tr(label), value=value, variable=mode).grid(
+                row=row, column=0, sticky="w", pady=1)
         ttk.Label(
             frame, foreground="#666666", justify="left", wraplength=self._px(420),
             text=tr("觸發鍵仍會傳給遊戲，請選擇遊戲中用不到的組合（建議兩個以上按鍵，例如 BACK + R_STK）。"),
-        ).grid(row=2, column=0, sticky="w", pady=(10, 0))
+        ).grid(row=3, column=0, sticky="w", pady=(10, 0))
         result = []
 
         def accept(clear=False):
@@ -843,18 +857,18 @@ class MacroApp:
                         tr("這組觸發鍵已用於「{name}」。").format(name=other), parent=dialog,
                     )
                     return
-            result.append(chosen)
+            result.append((chosen, "press" if clear else mode.get()))
             dialog.destroy()
 
         buttons = ttk.Frame(frame)
-        buttons.grid(row=3, column=0, sticky="ew", pady=(14, 0))
+        buttons.grid(row=4, column=0, sticky="ew", pady=(14, 0))
         ttk.Button(buttons, text=tr("清除"), command=lambda: accept(clear=True)).pack(side="left")
         ttk.Button(buttons, text=tr("取消"), command=dialog.destroy).pack(side="right")
         ttk.Button(buttons, text=tr("確定"), command=accept).pack(side="right", padx=(0, 6))
         dialog.bind("<Escape>", lambda _event: dialog.destroy())
         self._show_dialog(dialog)
         if result:
-            self.macro.trigger = result[0]
+            self.macro.trigger, self.macro.trigger_mode = result[0]
             self._save_macro()
             self.refresh_macro_list(self.macro.name)
 
@@ -1176,7 +1190,8 @@ class MacroApp:
         if recorder.error is not None:
             self._add_status("錄製中斷：{error}", error=recorder.error)
 
-    def start_playback(self):
+    def start_playback(self, loops=None):
+        """Play the selected macro ``loops`` times (default: the Repeat setting)."""
         if self._busy():
             return
         if self.macro is None:
@@ -1188,6 +1203,7 @@ class MacroApp:
         if self._require("input", "S2P 未允許此工具提交輸入，無法播放。") is None:
             return
         self._save_options()
+        self._play_loops = self.settings.loops if loops is None else loops
         needed = self.macro.sticks_used()
         if needed - self.client.granted_sticks:
             # Claim the sticks this macro moves, then play once reconnected.
@@ -1218,7 +1234,7 @@ class MacroApp:
         self._play_warning = warning
         self._status = warning
         self.player.play(
-            self.macro.steps, loops=self.settings.loops, speed=self.settings.speed,
+            self.macro.steps, loops=self._play_loops, speed=self.settings.speed,
             sticks=sticks, loop_gap_ms=self.settings.loop_gap_ms,
             on_progress=self._on_progress, on_finished=self._on_finished,
         )
@@ -1252,7 +1268,8 @@ class MacroApp:
             monitor.stop()
             self._trigger_monitor = monitor = None
         if wanted and monitor is None:
-            monitor = TriggerMonitor(client.get_input, self._trigger_events.put)
+            monitor = TriggerMonitor(
+                client.get_input, lambda event, name: self._trigger_events.put((event, name)))
             monitor.set_triggers(self._triggers)
             monitor.start()
             self._trigger_monitor = monitor
@@ -1260,10 +1277,17 @@ class MacroApp:
     def _handle_triggers(self):
         while True:
             try:
-                name = self._trigger_events.get_nowait()
+                event, name = self._trigger_events.get_nowait()
             except queue.Empty:
                 return
             playing = self.player.running or self._pending_play is not None
+            if event == "release":
+                # Letting go of a hold trigger stops its macro at once.
+                if name == self._hold_active:
+                    self._hold_active = None
+                    if playing:
+                        self.stop_all()
+                continue
             if playing:
                 # The same combination stops what is playing.
                 self.stop_all()
@@ -1277,7 +1301,10 @@ class MacroApp:
                 self.macro_list.see(names.index(name))
                 self.select_macro()
                 if self.macro is not None and self.macro.name == name:
-                    self.start_playback()
+                    hold = name in self._hold_triggers
+                    self.start_playback(loops=0 if hold else None)
+                    if hold and self._busy():
+                        self._hold_active = name
 
     def _trigger_note(self):
         client = self.client
@@ -1294,6 +1321,7 @@ class MacroApp:
         self._player_finished = (completed, error)
 
     def stop_all(self):
+        self._hold_active = None
         if self._pending_play is not None:
             self._pending_play = None
             self._claim_sticks(())
