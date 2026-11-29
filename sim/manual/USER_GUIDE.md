@@ -16,6 +16,11 @@ keyboard settings.
 | Connection | ESP32 Bridge (the controller connects to the ESP32 over Bluetooth) |
 | ESP32 firmware | S2P-FW 1.0.10 or later, bundled with S2P-XInput-Lite 0.8.4 |
 
+Update the ESP32 firmware in S2P's main window if S2P offers it; S2P restarts
+the ESP32 and reconnects by itself. From S2P-FW 1.0.10 the ESP32 always offers
+a USB keyboard and mouse next to its COM port (Device Manager lists them under
+the same ESP32). They stay idle until this tool switches S2P's output to them.
+
 USB-wired and native Bluetooth connections have no ESP32 in the path, so the
 tool shows **S2P is not connected through the ESP32 Bridge** and S2P keeps its
 injected output.
@@ -28,22 +33,7 @@ injected output.
    This permission is off by default; the tool needs no other permission.
 4. Choose **Open**. The first launch shows a notice; choose **I understand**.
 
-## 3. Turn on the ESP32 keyboard and mouse
-
-The ESP32 only exposes a keyboard and mouse after you turn them on once:
-
-1. In the tool, **ESP32 keyboard/mouse** shows **Off**. Choose
-   **Turn on in ESP32** and confirm.
-2. The line changes to **Turned on; replug the ESP32 and click Restart in S2P**. Unplug the
-   ESP32's USB cable, plug it back in, then click **Restart** in S2P's main
-   window. The tool reconnects by itself.
-3. The line shows **On**. Device Manager now also lists a keyboard and a mouse
-   under the same ESP32; its COM port does not change.
-
-To remove them, choose **Turn off in ESP32**, replug the ESP32 and click
-**Restart** in S2P again.
-
-## 4. Use the hardware output
+## 3. Use the hardware output
 
 With **Use hardware keyboard/mouse output** checked (the default), the output
 line shows **Active: mapped keys leave the ESP32's USB keyboard and mouse**.
@@ -58,7 +48,11 @@ to the keyboard or mouse:
 | **Injected** | Media and volume keys: no USB keyboard code, so S2P injects them |
 | **Partly injected** | A combination that includes a media or volume key |
 
-## 5. Background and closing
+The grey line below the output shows how many times the ESP32 released keys
+because S2P went silent. It should stay at 0; if it grows while you hold keys,
+report it.
+
+## 4. Background and closing
 
 - The X button hides the window to the notification area; the hardware output
   stays on. Right-click the icon and choose **Exit** to quit.
@@ -66,19 +60,22 @@ to the keyboard or mouse:
   returns to injected output and the ESP32 releases every key.
 - The ESP32 also releases every key after 0.5 s without an update from S2P,
   so a key can never stay held down.
+- S2P-Joystick-Macro can run at the same time. It sends controller buttons,
+  not keyboard keys, so the two tools do not interfere.
 
-## 6. Troubleshooting
+## 5. Troubleshooting
 
 | Message | What to do |
 |---|---|
-| S2P refused the connection: S2P has not allowed "hardware keyboard/mouse output" | Check the permission in S2P's Extensions window, or update S2P-XInput-Lite to 0.8.4 |
+| S2P refused the connection: allow "hardware keyboard/mouse output" in S2P's Extensions window | Check the permission in S2P's Extensions window. S2P-XInput-Lite before 0.8.4 does not have it; update S2P |
 | S2P is not connected through the ESP32 Bridge | Connect the controller through the ESP32 |
-| The ESP32 firmware does not support it | Update the ESP32 firmware from S2P-XInput-Lite 0.8.4 |
-| The ESP32 keyboard/mouse is off | Choose **Turn on in ESP32**, replug the ESP32, then click **Restart** in S2P |
+| The ESP32 firmware needs an update | Update the firmware to S2P-FW 1.0.10 or later in S2P's main window |
+| Replug the ESP32 and click Restart in S2P | The ESP32 has not restarted since its setting changed: replug it, then click **Restart** in S2P |
+| The ESP32 keyboard/mouse was turned off (bridge_hid off) | Someone turned it off with a firmware command; send `bridge_hid on`, replug the ESP32 and click **Restart** |
 | Another extension tool is using the hardware output | Close the other tool, or uncheck its hardware output |
 | The ESP32 link was lost; back to injected output | Reconnect the ESP32 and click **Restart** in S2P; the tool turns the output on again by itself |
 
-## 7. Notice
+## 6. Notice
 
 The ESP32 still appears with S2P's name and Espressif's USB IDs. The tool does
 not pose as another vendor's device and contains no feature to bypass any

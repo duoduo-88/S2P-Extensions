@@ -2,13 +2,12 @@
 
 A background thread talks to S2P once per second (and at once after a user
 action): it reads the hardware status and the current keyboard/mouse
-mappings, switches the output on or off to match ``wanted``, and runs a
-queued firmware switch.  The Tk thread only reads ``snapshot()``.
+mappings and switches the output on or off to match ``wanted``.  The Tk
+thread only reads ``snapshot()``.
 """
 
 from __future__ import annotations
 
-import queue
 import threading
 from dataclasses import dataclass
 
@@ -34,7 +33,7 @@ class Snapshot:
     connected: bool = False
     status: dict | None = None       # S2P's hardware_output reply
     mappings: tuple = ()
-    notice: str = ""                 # last refusal or firmware result code
+    notice: str = ""                 # last refusal code from S2P
     granted: bool = False            # S2P gave this tool "hardware_output"
 
 
@@ -45,7 +44,6 @@ class HardwareSync:
         self._interval = interval
         self._lock = threading.Lock()
         self._snapshot = Snapshot()
-        self._commands = queue.SimpleQueue()
         self._stop = threading.Event()
         self._wake = threading.Event()
         self._thread = None
@@ -62,10 +60,6 @@ class HardwareSync:
 
     def set_wanted(self, wanted):
         self._wanted = bool(wanted)
-        self._wake.set()
-
-    def request_firmware(self, enable):
-        self._commands.put(("firmware", bool(enable)))
         self._wake.set()
 
     def start(self):
@@ -110,18 +104,7 @@ class HardwareSync:
         if not granted:
             self._store(connected=True, status=None, mappings=(), granted=False)
             return
-        notice = None
         try:
-            while True:
-                try:
-                    command, enable = self._commands.get_nowait()
-                except queue.Empty:
-                    break
-                if command == "firmware":
-                    reply = client.set_bridge_hid(enable)
-                    notice = reply.get("error") or (
-                        "restart_required" if reply.get("restart_required") else "firmware_saved"
-                    )
             status = client.get_hardware_output()
             if self._wanted and status.get("available") and not status.get("active"):
                 status = client.set_hardware_output(True)
@@ -132,8 +115,6 @@ class HardwareSync:
             self._store(connected=False, status=None, mappings=(), granted=False)
             return
         values = {"connected": True, "status": status, "mappings": mappings, "granted": True}
-        if notice is not None:
-            values["notice"] = notice
-        elif status.get("error"):
+        if status.get("error"):
             values["notice"] = status["error"]
         self._store(**values)

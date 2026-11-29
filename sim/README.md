@@ -16,7 +16,8 @@ controller and does not change S2P's mappings.
 
 - S2P-XInput-Lite 0.8.4 or later, connected through the **ESP32 Bridge**
   (USB-wired and native Bluetooth connections have no ESP32 to send from).
-- S2P-FW 1.0.10 or later on the ESP32 (bundled with S2P-XInput-Lite 0.8.4).
+- S2P-FW 1.0.10 or later on the ESP32. Update it in S2P's main window; the
+  ESP32's keyboard and mouse are on from then on, with no extra step.
 
 ## Notice
 
@@ -33,12 +34,8 @@ controller and does not change S2P's mappings.
 2. In S2P-XInput-Lite, open **Extensions**, choose **Add Tool...** and select
    the EXE. Under **Permissions**, check **Allow hardware keyboard/mouse
    output** (off by default). The tool needs no other permission.
-3. Open the tool. When **ESP32 keyboard/mouse** shows **Off**, choose
-   **Turn on in ESP32**, unplug and replug the ESP32, then click **Restart**
-   in S2P's main window. Device Manager then also lists a keyboard and a mouse
-   under the same ESP32.
-4. With **Use hardware keyboard/mouse output** checked (default), the output
-   line shows **Active**.
+3. Open the tool. With **Use hardware keyboard/mouse output** checked
+   (default), the output line shows **Active**. That is all.
 
 ## Running
 
@@ -49,14 +46,15 @@ controller and does not change S2P's mappings.
   the ESP32 also releases them after 0.5 s without an update from S2P.
 - Only one copy runs at a time; S2P starts it in the background with the
   connection once it is enabled, and closes it together with S2P.
+- It works alongside S2P-Joystick-Macro: the macro tool sends controller
+  buttons, this tool only changes how S2P's keyboard/mouse mappings are sent.
 
 ## Window
 
 | Area | Shows |
 |---|---|
 | **Connection** | Whether the tool is connected to S2P, or why S2P refused it |
-| **ESP32 keyboard/mouse** | The firmware switch, and whether the ESP32 must be replugged |
-| **Hardware output** | The on/off choice and whether S2P's output now goes through the ESP32 |
+| **Hardware output** | The on/off choice, whether S2P's output now goes through the ESP32, or why not |
 | **Keyboard and mouse mappings** | Buttons the active profile maps to the keyboard or mouse, and their output |
 
 Media and volume keys have no USB keyboard code, so S2P keeps injecting them;

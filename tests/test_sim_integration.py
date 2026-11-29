@@ -41,8 +41,8 @@ class FakeUser32:
 class FakeEsp32:
     def __init__(self):
         self.lines = []
-        self.firmware = {"cmd": "bridge_hid", "ok": 1, "bridge_hid_enabled": 0,
-                         "bridge_hid_active": 0, "restart_required": 0}
+        self.firmware = {"cmd": "bridge_hid", "ok": 1, "bridge_hid_enabled": 1,
+                         "bridge_hid_active": 1, "restart_required": 0}
 
     def send_hid_line(self, line):
         self.lines.append(line)
@@ -97,21 +97,14 @@ class SimIntegrationTests(unittest.TestCase):
         self.addCleanup(client.close)
         return client
 
-    def test_firmware_switch_then_hardware_output_then_revert_on_close(self):
+    def test_hardware_output_on_default_firmware_then_revert_on_close(self):
         self.enable(allow_input=False, allow_hardware=True)
         client = self.client()
         self.assertEqual(client.connect()["capabilities"], ["hardware_output"])
         sync = HardwareSync(lambda: client, wanted=True)
 
-        sync.step()
-        self.assertFalse(sync.snapshot().status["available"])
+        sync.step()  # firmware 1.0.10 has the keyboard/mouse on: no extra step
         self.assertEqual(sync.snapshot().mappings[0]["target"], "SPACE")
-        sync.request_firmware(True)
-        sync.step()
-        self.assertEqual(sync.snapshot().notice, "restart_required")
-
-        self.esp32.replug()
-        sync.step()
         self.assertTrue(sync.snapshot().status["owned"])
         self.assertIsInstance(self.backend.target, self.hardware_type)
         self.backend.keybd_event(0x20, 0, 0, 0)  # S2P presses SPACE

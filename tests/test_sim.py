@@ -99,14 +99,13 @@ class SyncTests(unittest.TestCase):
         sync.step()
         self.assertEqual(client.calls, ["get"])
 
-    def test_firmware_request_runs_once_and_reports_restart(self):
+    def test_never_writes_the_firmware_switch(self):
+        # The ESP32 keyboard/mouse is on by default; the tool only switches output.
         client = FakeClient(state=status(available=False, firmware_enabled=False, firmware_active=False))
         sync = HardwareSync(lambda: client, wanted=True)
-        sync.request_firmware(True)
         sync.step()
-        self.assertEqual(sync.snapshot().notice, "restart_required")
         sync.step()
-        self.assertEqual(client.calls.count(("firmware", True)), 1)
+        self.assertFalse([call for call in client.calls if call[0] == "firmware"])
 
     def test_disconnects_and_missing_permission_clear_the_snapshot(self):
         sync = HardwareSync(lambda: None)
@@ -152,15 +151,15 @@ class SyncTests(unittest.TestCase):
 
 
 class TextTests(unittest.TestCase):
-    def test_firmware_and_output_lines(self):
-        self.assertIsNone(app_module.firmware_text(None))
-        self.assertEqual(app_module.firmware_text(status(firmware_enabled=False)),
-                         ("未啟用", "在 ESP32 啟用", True))
-        self.assertEqual(app_module.firmware_text(status(restart_required=True))[0],
-                         "已設定開啟，請重新插拔 ESP32 並在 S2P 重啟連線")
+    def test_output_lines_explain_the_next_step(self):
         self.assertEqual(app_module.output_text(status(active=True), True)[1], "")
-        self.assertEqual(app_module.output_text(status(available=False, firmware_enabled=False), True),
-                         ("軟體模擬中：{reason}", "ESP32 尚未啟用鍵鼠介面"))
+        reason = lambda **values: app_module.output_text(status(available=False, **values), True)[1]
+        self.assertEqual(reason(firmware_supported=False), app_module.REASON["firmware_unsupported"])
+        self.assertIn("S2P 主視窗", reason(firmware_supported=False))
+        self.assertEqual(reason(firmware_enabled=True, firmware_active=False),
+                         "請重新插拔 ESP32 並在 S2P 重啟連線")
+        self.assertEqual(reason(firmware_enabled=False, firmware_active=False),
+                         app_module.REASON["firmware_disabled"])
         self.assertEqual(app_module.output_text({"reason": "no_esp32", "available": False}, True)[1],
                          "目前不是 ESP32 橋接連線")
         self.assertEqual(app_module.output_text(None, False)[0], "等待 S2P-XInput-Lite…")
@@ -170,7 +169,6 @@ class TextTests(unittest.TestCase):
                  *app_module.ROUTE_LABEL.values()]
         source = Path(app_module.__file__).read_text(encoding="utf-8")
         texts += re.findall(r'tr\("([^"]+)"\)', source)
-        texts += [app_module.ENABLE_FIRMWARE_PROMPT, app_module.DISABLE_FIRMWARE_PROMPT]
         for text in texts:
             self.assertIn(text, EN, text)
         self.assertEqual(len(NOTICE["zh"]["items"]), len(NOTICE["en"]["items"]))
@@ -268,7 +266,7 @@ class AppTests(unittest.TestCase):
         rows = [app.tree.item(item, "values") for item in app.tree.get_children()]
         self.assertEqual([row[3] for row in rows], ["實體", "軟體模擬"])
         self.assertIn("媒體鍵", app.mapping_note.cget("text"))
-        self.assertEqual(app.firmware_label.cget("text"), "已啟用")
+        self.assertFalse(hasattr(app, "firmware_button"))  # no firmware switch to manage
 
         app.use_var.set(False)
         app.toggle_output()
