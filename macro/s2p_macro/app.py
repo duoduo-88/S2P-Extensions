@@ -274,6 +274,7 @@ class MacroApp:
             root.withdraw()  # avoid a flash of the window before it goes to the tray
         self.build()
         center_window(root)
+        self._fit_window()
         if not self.settings.notice_accepted and not self.show_notice():
             self.root.after_idle(self.close)
             return
@@ -514,13 +515,15 @@ class MacroApp:
             width=4, command=self.toggle_language,
         ).grid(row=0, column=2, sticky="e")
         ttk.Label(status, text=tr("目前")).grid(row=1, column=0, sticky="nw", pady=(4, 0))
-        # Two fixed lines: status changes never resize or re-flow the window.
+        # Room for three lines (status, play warning, trigger note) is kept
+        # even when empty, so status changes never re-flow the window.
         self.status_label = ttk.Label(
             status, text=tr("就緒"), anchor="nw", justify="left",
             wraplength=self._px(430),
         )
         self.status_label.grid(row=1, column=1, columnspan=2, sticky="new", padx=(8, 0), pady=(4, 0))
-        status.rowconfigure(1, minsize=self._px(36))
+        line = tkfont.nametofont("TkDefaultFont").metrics("linespace")
+        status.rowconfigure(1, minsize=line * 3 + self._px(4))
         ttk.Label(
             status, foreground="#666666",
             text=tr("提示：Esc 可立即停止播放。使用前請確認遊戲與服務規範，使用後果由使用者自行負責。"),
@@ -612,6 +615,18 @@ class MacroApp:
             self.tray.update_labels(self.tr("顯示"), self.tr("結束"))
         self._shown_steps = []
         self.build()
+        self._fit_window()
+
+    def _fit_window(self):
+        """Give the window an explicit size so status changes never resize it.
+
+        Only grows (when a language switch needs more room); never shrinks.
+        """
+        root = self.root
+        root.update_idletasks()
+        width = max(root.winfo_width(), root.winfo_reqwidth())
+        height = max(root.winfo_height(), root.winfo_reqheight())
+        root.geometry(f"{width}x{height}")
 
     def _dialog(self, title):
         dialog = tk.Toplevel(self.root)
