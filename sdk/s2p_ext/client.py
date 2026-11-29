@@ -163,6 +163,24 @@ class ExtensionClient:
     def get_controller(self):
         return self._exchange({"type": "get_controller"})
 
+    # Hardware keyboard/mouse (S2P-XInput-Lite 0.8.4+, needs "hardware_output").
+    # Refusals come back in the reply's "error" field; the session stays open.
+
+    def get_hardware_output(self):
+        return self._exchange({"type": "get_hardware_output"})
+
+    def set_hardware_output(self, enable):
+        """Route S2P's keyboard/mouse mappings through the ESP32 (or back)."""
+        return self._exchange({"type": "set_hardware_output", "enable": bool(enable)})
+
+    def set_bridge_hid(self, enable):
+        """Store the ESP32 firmware switch; it applies after the ESP32 restarts."""
+        return self._exchange({"type": "set_bridge_hid", "enable": bool(enable)})
+
+    def get_desktop_mappings(self):
+        """Buttons the active profile maps to the keyboard or mouse."""
+        return self._exchange({"type": "get_desktop_mappings"}).get("buttons", [])
+
 
 class ProcessExitWatcher:
     """Call ``callback`` once when the process ``pid`` exits (Windows only).

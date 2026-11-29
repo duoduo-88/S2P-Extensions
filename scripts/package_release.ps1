@@ -24,6 +24,7 @@ $repo = Split-Path -Parent $PSScriptRoot
 # Add a line here for each new tool: its folder under dist\ and its build script.
 $tools = @(
     @{ Name = "S2P-Joystick-Macro"; Build = "macro\build.ps1" }
+    @{ Name = "S2P-Sim-Hardware"; Build = "sim\build.ps1" }
 )
 
 if (-not $Version) {

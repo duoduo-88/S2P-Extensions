@@ -15,6 +15,7 @@
 | 資料夾 | 工具 | 手冊 |
 |---|---|---|
 | `S2P-Joystick-Macro\` | 錄製、播放、編輯手把按鍵與搖桿操作 | [使用手冊](https://github.com/duoduo-88/S2P-Extensions/blob/main/macro/manual/USER_GUIDE_zh-TW.md) |
+| `S2P-Sim-Hardware\` | 讓 S2P 的鍵盤／滑鼠映射改由 ESP32 的 USB 鍵盤與滑鼠送出（S2P-XInput-Lite 0.8.4 以上） | [使用手冊](https://github.com/duoduo-88/S2P-Extensions/blob/main/sim/manual/USER_GUIDE_zh-TW.md) |
 
 ## 使用方式
 

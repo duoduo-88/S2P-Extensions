@@ -2,6 +2,8 @@
 
 Only the standard library is used.  Protocol: S2P-XInput-Lite
 ``docs/extensions-ipc.md`` (protocol v1).
+
+``tray`` and ``single_instance`` are shared Windows helpers for tools.
 """
 
 from .client import (
