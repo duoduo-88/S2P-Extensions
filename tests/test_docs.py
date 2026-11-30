@@ -50,6 +50,7 @@ class DocumentationLinkTests(unittest.TestCase):
             "LICENSE", "README.md", "README_zh-TW.md",
             "S2P-Joystick-Macro/README.md", "S2P-Joystick-Macro/README_zh-TW.md",
             "S2P-Sim-Hardware/README.md", "S2P-Sim-Hardware/README_zh-TW.md",
+            "S2P-KBM-Macro/README.md", "S2P-KBM-Macro/README_zh-TW.md",
         }
         shipped = {
             "release/README.md": "", "release/README_zh-TW.md": "",
@@ -57,6 +58,8 @@ class DocumentationLinkTests(unittest.TestCase):
             "macro/README_zh-TW.md": "S2P-Joystick-Macro/",
             "sim/README.md": "S2P-Sim-Hardware/",
             "sim/README_zh-TW.md": "S2P-Sim-Hardware/",
+            "kbm/README.md": "S2P-KBM-Macro/",
+            "kbm/README_zh-TW.md": "S2P-KBM-Macro/",
         }
         online = "https://github.com/duoduo-88/S2P-Extensions/blob/main/"
         broken = []
@@ -83,7 +86,7 @@ class DocumentationLinkTests(unittest.TestCase):
     def test_every_tool_has_a_guide_in_both_languages(self):
         for guide in ("USER_GUIDE.md", "USER_GUIDE_zh-TW.md"):
             self.assertTrue((REPO / "manual" / guide).is_file(), guide)
-            for tool in ("macro", "sim"):
+            for tool in ("macro", "sim", "kbm"):
                 self.assertTrue((REPO / tool / "manual" / guide).is_file(), f"{tool}: {guide}")
 
 

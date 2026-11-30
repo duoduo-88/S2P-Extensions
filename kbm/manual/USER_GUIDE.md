@@ -1,0 +1,69 @@
+# S2P-KBM-Macro User Guide
+
+[繁體中文](USER_GUIDE_zh-TW.md) · [README](../README.md) · [S2P-Extensions User Guide](../../manual/USER_GUIDE.md)
+
+S2P-KBM-Macro plays keyboard/mouse macros when you press controller buttons.
+The keys are pressed by S2P-XInput-Lite itself: with S2P-Sim-Hardware running,
+they leave the ESP32's USB keyboard and mouse, and a held key repeats like on a
+real keyboard.
+
+## 1. Add the tool to S2P
+
+1. In S2P-XInput-Lite 0.8.4 or later, open **Extensions** and choose
+   **Add Tool...**.
+2. Select `S2P-KBM-Macro.exe`. It is enabled in the list right away.
+3. Under **Permissions**, check **Allow keyboard/mouse input** (to play) and
+   **Allow reading controller state** (for controller triggers).
+4. Choose **Open**. The first launch shows a notice; choose **I understand**.
+
+## 2. Make a macro
+
+1. Under **Macros**, choose **New** and give it a name. **Import...** and **Export...**
+   share macros as JSON files.
+2. Build the steps in either way:
+   - **By hand**: **New** under **Steps** opens the step editor. **Keys** are
+     joined with `+` (for example `CTRL+C`, `SHIFT+F1`, `SPACE`); leave it empty
+     for no key. Tick the mouse buttons to hold and set **Hold ms**. **Up** and
+     **Down** reorder steps; double-click a step to edit it.
+   - **Recording**: choose **Record** and use the real keyboard and mouse. Each
+     change of held keys becomes a step with its real timing. Press **Esc** or
+     choose **Stop** to finish; the recording replaces the macro's steps.
+3. **Play** plays the selected macro once to check it.
+
+Keys S2P can send: `A`-`Z`, `0`-`9`, `F1`-`F12`, `CTRL`, `SHIFT`, `ALT`, `WIN`,
+`ENTER`, `ESC`, `SPACE`, `TAB`, `BACKSPACE`, `DELETE`, `INSERT`, `HOME`, `END`,
+`PAGEUP`, `PAGEDOWN`, the arrow keys and the media and volume keys. Recording
+skips other keys (for example punctuation and the number pad) and says how
+many were skipped. Recording only observes input; clicks on the tool's own
+window and keys sent by software are not recorded.
+
+## 3. Trigger it from the controller
+
+**Set Trigger...** picks the buttons to hold together and the mode:
+
+| Mode | Behaviour |
+|---|---|
+| **Press** | Plays the macro once. Pressing the buttons again while it plays stops it. |
+| **Hold** | Repeats while the buttons are held, pausing **Repeat gap ms** (all keys up) after each play, and stops as soon as they are let go. |
+
+Triggers use the controller's own buttons, before S2P's mapping (`A B X Y L R
+ZL ZR MINUS PLUS L_STK R_STK HOME CAPT C UP DOWN LEFT RIGHT GL GR`). Map a
+trigger button to **None** in S2P and the game never sees it. Untick
+**Controller triggers** to pause all triggers.
+
+## 4. Background and closing
+
+- The X button hides the window to the notification area; triggers keep
+  working. Right-click the icon and choose **Exit** to quit.
+- When the tool stops, closes or crashes, S2P releases every key it holds;
+  S2P also releases them if the tool goes silent for 1 s.
+- S2P-Joystick-Macro and S2P-Sim-Hardware can run at the same time.
+
+## 5. Troubleshooting
+
+| Message | What to do |
+|---|---|
+| S2P refused the connection: allow "keyboard/mouse input" and "reading controller state" | Tick both permissions in S2P's Extensions window. S2P-XInput-Lite before 0.8.4 does not have them; update S2P |
+| Connected to S2P (not allowed: ...) | The listed permission is still off; tick it in S2P |
+| Not connected to S2P, or "keyboard/mouse input" is not allowed | Open S2P and allow the permission |
+| ... key(s) S2P cannot send were skipped | Those keys are not in the list above; edit the step by hand |

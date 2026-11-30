@@ -25,6 +25,7 @@ $repo = Split-Path -Parent $PSScriptRoot
 $tools = @(
     @{ Name = "S2P-Joystick-Macro"; Build = "macro\build.ps1" }
     @{ Name = "S2P-Sim-Hardware"; Build = "sim\build.ps1" }
+    @{ Name = "S2P-KBM-Macro"; Build = "kbm\build.ps1" }
 )
 
 if (-not $Version) {

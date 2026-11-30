@@ -19,6 +19,7 @@ The user guides are online:
 |---|---|---|
 | `S2P-Joystick-Macro\` | Record, play back and edit controller button and stick input | [User Guide](https://github.com/duoduo-88/S2P-Extensions/blob/main/macro/manual/USER_GUIDE.md) |
 | `S2P-Sim-Hardware\` | Send S2P's keyboard/mouse mappings through the ESP32's USB keyboard and mouse (S2P-XInput-Lite 0.8.4+) | [User Guide](https://github.com/duoduo-88/S2P-Extensions/blob/main/sim/manual/USER_GUIDE.md) |
+| `S2P-KBM-Macro\` | Controller buttons play keyboard/mouse macros through S2P (S2P-XInput-Lite 0.8.4+) | [User Guide](https://github.com/duoduo-88/S2P-Extensions/blob/main/kbm/manual/USER_GUIDE.md) |
 
 ## How to use
 

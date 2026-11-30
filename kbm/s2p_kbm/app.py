@@ -1,0 +1,996 @@
+"""S2P-KBM-Macro: keyboard/mouse macros started by controller buttons."""
+
+from __future__ import annotations
+
+import os
+import queue
+import sys
+import tkinter as tk
+from pathlib import Path
+from tkinter import filedialog, ttk
+
+from s2p_ext import AutoConnection, ExtensionClient
+from s2p_ext.single_instance import SingleInstance
+from s2p_ext.tray import SystemTrayIcon
+from s2p_ext.window import (
+    bring_to_front,
+    center_window,
+    enable_dpi_awareness,
+    place_fixed,
+)
+
+from . import __version__
+from .engine import KeyboardMouseRecorder, MacroPlayer, TriggerMonitor
+from .i18n import NOTICE, Translator
+from .keys import MOUSE_ORDER, SWITCH_BUTTON_ORDER, format_keys, parse_keys
+from .model import MAX_STEP_MS, MIN_STEP_MS, Macro, MacroFormatError, MacroLibrary, Step
+from .settings import AppSettings, data_directory
+
+APP_NAME = "S2P-KBM-Macro"  # product name; never translated
+APP_TITLE = f"{APP_NAME} v{__version__}"
+ASSETS = Path(__file__).resolve().parent / "assets"
+INSTANCE_EVENT = "Local\\S2P-KBM-Macro.Show"
+BACKGROUND_ENV = "S2P_EXTENSION_BACKGROUND"
+CAPABILITIES = ("read", "desktop_input")
+REJECT_REASON = {
+    "unauthorized": "未授權（請先把此工具加入 S2P 的擴充工具清單）",
+    # Also what S2P before 0.8.4 answers: it does not know desktop_input.
+    "permission_denied": "請在 S2P 擴充工具視窗允許「送出鍵盤／滑鼠」與「讀取控制器狀態」",
+    "user_disconnected": "已在 S2P 中手動中斷",
+    "already_connected": "此工具已有另一份在執行",
+    "unsupported_protocol": "協定版本不相容",
+}
+MOUSE_LABEL = {"LEFT": "左鍵", "RIGHT": "右鍵", "MIDDLE": "中鍵"}
+COLORS = {"connected": "#138A36", "connecting": "#D97A00", "rejected": "#C62828"}
+
+
+def started_in_background():
+    return os.environ.get(BACKGROUND_ENV) == "1" or "--background" in sys.argv[1:]
+
+
+def make_icon(master, kind, size, color):
+    """Record/play/stop glyph, the same as S2P-Joystick-Macro's buttons."""
+    image = tk.PhotoImage(master=master, width=size, height=size)
+    radius = (size - 1) / 2.0
+    for row in range(size):
+        if kind == "record":
+            dy = row - radius
+            span = (radius * radius - dy * dy) ** 0.5 if abs(dy) <= radius else -1
+            left, right = round(radius - span), round(radius + span) + 1
+        elif kind == "play":
+            half = size / 2.0
+            reach = (1 - abs(row + 0.5 - half) / half) * (size * 0.9)
+            left, right = round(size * 0.1), round(size * 0.1 + reach)
+        else:  # stop
+            inset = round(size * 0.12)
+            left, right = inset, size - inset
+            if row < inset or row >= size - inset:
+                continue
+        if right > left:
+            image.put(color, to=(left, row, right, row + 1))
+    return image
+
+
+def default_tray(app):
+    return SystemTrayIcon(APP_TITLE, show_label=app.tr("顯示"), exit_label=app.tr("結束"),
+                          icon_path=ASSETS / "icon.ico")
+
+
+class KbmApp:
+    def __init__(self, root, data_dir=None, connection_factory=AutoConnection,
+                 tray_factory=default_tray, recorder_factory=KeyboardMouseRecorder,
+                 show_requests=None, start_hidden=None):
+        self.root = root
+        self._show_requests = show_requests if show_requests is not None else queue.SimpleQueue()
+        self._hidden = False
+        self.data_dir = Path(data_dir) if data_dir else data_directory()
+        self.settings_path = self.data_dir / "settings.json"
+        self.settings = AppSettings.load(self.settings_path)
+        self.library = MacroLibrary(self.data_dir / "kbm_macros")
+        self.tr = Translator(self.settings.language)
+        self.macro = None
+        self.recorder = None
+        self._recorder_factory = recorder_factory
+        self.player = MacroPlayer(self._send, self._release)
+        self._finished = queue.SimpleQueue()
+        self._trigger_events = queue.SimpleQueue()
+        self._trigger_monitor = None
+        self._triggers = {}
+        self._hold_playing = None   # name of the macro a held trigger is repeating
+        self._status = ("就緒", {})
+        self._connection_state = ("connecting", "")
+        self._window_rect = (0, 0, 0, 0)
+        self.connection = connection_factory(
+            self._make_client, self._on_connection,
+            on_host_exit=lambda: self._show_requests.put("exit"),
+        )
+        self._tick_job = None
+        self.scale = max(1.0, root.winfo_fpixels("1i") / 96.0)
+        root.title(APP_TITLE)
+        self._set_window_icon()
+        root.minsize(self._px(640), self._px(512))
+        root.protocol("WM_DELETE_WINDOW", self.hide_to_tray)
+        root.bind("<Escape>", lambda _event: self.stop_all())
+        self.body = None
+        if start_hidden is None:
+            start_hidden = started_in_background()
+        start_hidden = start_hidden and self.settings.notice_accepted
+        if start_hidden:
+            root.withdraw()
+        self.build()
+        # The same size and layout as S2P-Joystick-Macro.
+        place_fixed(root, self._px(729), self._px(649))
+        if not self.settings.notice_accepted and not self.show_notice():
+            self.root.after_idle(self.close)
+            return
+        self.tray = tray_factory(self) if tray_factory else None
+        if self.tray is not None and not self.tray.start():
+            self.tray = None
+        if start_hidden:
+            if self.tray is not None and self.tray.show():
+                self._hidden = True
+            else:
+                root.deiconify()
+        self.connection.start()
+        self._tick_job = self.root.after(100, self._tick)
+
+    def _set_window_icon(self):
+        try:
+            self._icons = [tk.PhotoImage(master=self.root, file=str(ASSETS / f"icon{size}.png"))
+                           for size in (64, 32, 16)]
+            self.root.iconphoto(True, *self._icons)
+        except tk.TclError:
+            self._icons = []
+
+    def _px(self, value):
+        return int(value * self.scale)
+
+    # -- connection -------------------------------------------------------------
+
+    def _make_client(self):
+        return ExtensionClient(APP_NAME, __version__, capabilities=CAPABILITIES)
+
+    def _on_connection(self, state, detail):
+        self._connection_state = (state, detail)  # background thread: store only
+
+    @property
+    def client(self):
+        client = self.connection.client
+        return client if client is not None and client.connected else None
+
+    def _send(self, keys, mouse):
+        client = self.client
+        if client is None:
+            raise ConnectionError(self.tr("尚未連接 S2P-XInput-Lite。"))
+        client.send_desktop_state(keys, mouse)
+
+    def _release(self):
+        client = self.client
+        if client is not None:
+            client.send_desktop_state((), ())
+
+    # -- UI ---------------------------------------------------------------------
+
+    def build(self):
+        """The same layout as S2P-Joystick-Macro: macros on the left; steps,
+        record/play and status on the right."""
+        tr = self.tr
+        if self.body is not None:
+            self.body.destroy()
+        size = max(9, self._px(10)) | 1
+        self._images = {
+            "record": make_icon(self.root, "record", size, "#C62828"),
+            "play": make_icon(self.root, "play", size, "#138A36"),
+            "stop": make_icon(self.root, "stop", size, "#444444"),
+        }
+        body = ttk.Frame(self.root, padding=10)
+        body.pack(fill="both", expand=True)
+        body.columnconfigure(1, weight=1)
+        body.rowconfigure(0, weight=1)
+        self.body = body
+
+        # -- left: one tall macro list ------------------------------------------
+        left = ttk.LabelFrame(body, text=tr("巨集"), padding=8)
+        left.grid(row=0, column=0, rowspan=3, sticky="nsew", padx=(0, 8))
+        left.rowconfigure(0, weight=1)
+        left.columnconfigure(0, weight=1, uniform="macro_buttons")
+        left.columnconfigure(1, weight=1, uniform="macro_buttons")
+        self.macro_list = tk.Listbox(left, width=18, exportselection=False, activestyle="none")
+        self.macro_list.grid(row=0, column=0, columnspan=2, sticky="nsew")
+        self.macro_list.bind("<<ListboxSelect>>", lambda _event: self.select_macro())
+        ttk.Button(left, text=tr("新增"), command=self.new_macro).grid(
+            row=1, column=0, columnspan=2, sticky="ew", pady=(8, 0))
+        for row, pair in enumerate((
+            (("重新命名", self.rename_macro), ("刪除", self.delete_macro)),
+            (("匯入...", self.import_macro), ("匯出...", self.export_macro)),
+        ), start=2):
+            for column, (text, command) in enumerate(pair):
+                ttk.Button(left, text=tr(text), command=command).grid(
+                    row=row, column=column, sticky="ew", pady=(6, 0),
+                    padx=(0, 3) if column == 0 else (3, 0),
+                )
+
+        # -- right top: steps ---------------------------------------------------
+        steps = ttk.LabelFrame(body, text=tr("步驟"), padding=8)
+        steps.grid(row=0, column=1, sticky="nsew")
+        steps.columnconfigure(0, weight=1)
+        steps.rowconfigure(0, weight=1)
+        columns = ("index", "keys", "mouse", "hold")
+        tree = ttk.Treeview(steps, columns=columns, show="headings", selectmode="extended", height=12)
+        for column, title, width in zip(columns, ("#", "按鍵", "滑鼠", "持續 ms"), (30, 200, 90, 70)):
+            tree.heading(column, text=tr(title))
+            tree.column(column, width=self._px(width), stretch=column == "keys",
+                        anchor="e" if column in ("index", "hold") else "w")
+        tree.grid(row=0, column=0, sticky="nsew")
+        scroll = ttk.Scrollbar(steps, orient="vertical", command=tree.yview)
+        scroll.grid(row=0, column=1, sticky="ns")
+        tree.configure(yscrollcommand=scroll.set)
+        tree.bind("<Double-1>", lambda _event: self.edit_step())
+        self.tree = tree
+        row = ttk.Frame(steps)
+        row.grid(row=1, column=0, columnspan=2, sticky="ew", pady=(8, 0))
+        for label, command in (("新增", self.add_step), ("編輯", self.edit_step), ("刪除", self.delete_steps),
+                               ("上移", lambda: self.move_step(-1)), ("下移", lambda: self.move_step(1))):
+            ttk.Button(row, text=tr(label), command=command, width=6).pack(side="left", padx=(0, 4))
+        self.total_label = ttk.Label(row, text="")
+        self.total_label.pack(side="right")
+
+        # -- right middle: record / play -------------------------------------
+        controls = ttk.LabelFrame(body, text=tr("錄製與播放"), padding=8)
+        controls.grid(row=1, column=1, sticky="ew", pady=(8, 0))
+        row = ttk.Frame(controls)
+        row.pack(fill="x")
+        self.record_button = ttk.Button(row, text=tr("錄製"), image=self._images["record"],
+                                        compound="left", command=self.start_recording)
+        self.record_button.pack(side="left")
+        self.play_button = ttk.Button(row, text=tr("播放"), image=self._images["play"],
+                                      compound="left", command=self.play_selected)
+        self.play_button.pack(side="left", padx=(6, 0))
+        self.stop_button = ttk.Button(row, text=tr("停止"), image=self._images["stop"],
+                                      compound="left", command=self.stop_all)
+        self.stop_button.pack(side="left", padx=(6, 0))
+
+        row = ttk.Frame(controls)
+        row.pack(fill="x", pady=(8, 0))
+        ttk.Label(row, text=tr("重複間隔 ms")).pack(side="left")
+        self.gap_var = tk.StringVar(value=str(self.settings.loop_gap_ms))
+        gap = ttk.Spinbox(row, from_=0, to=5000, increment=10, width=5, textvariable=self.gap_var,
+                          command=self._gap_changed)
+        gap.pack(side="left", padx=(6, 0))
+        gap.bind("<FocusOut>", lambda _event: self._gap_changed())
+        ttk.Label(row, text=tr("（按住重複時，兩次播放之間的停頓）"), foreground="#666666").pack(
+            side="left", padx=(4, 0))
+
+        row = ttk.Frame(controls)
+        row.pack(fill="x", pady=(8, 0))
+        self.triggers_var = tk.BooleanVar(value=self.settings.triggers_enabled)
+        ttk.Checkbutton(row, text=tr("啟用手把觸發"), variable=self.triggers_var,
+                        command=self._triggers_toggled).pack(side="left")
+        ttk.Label(row, text=tr("觸發鍵")).pack(side="left", padx=(14, 0))
+        self.trigger_label = ttk.Label(row, text="")
+        self.trigger_label.pack(side="left", padx=(6, 0))
+        # Right after the current trigger, not pushed to the far edge.
+        ttk.Button(row, text=tr("設定觸發鍵..."), command=self.edit_trigger).pack(side="left", padx=(12, 0))
+
+        # -- right bottom: status ---------------------------------------------------
+        status = ttk.LabelFrame(body, text=tr("狀態"), padding=8)
+        status.grid(row=2, column=1, sticky="ew", pady=(8, 0))
+        status.columnconfigure(1, weight=1)
+        ttk.Label(status, text=tr("連線")).grid(row=0, column=0, sticky="w")
+        self.connection_label = tk.Label(status, text="", anchor="w")
+        self.connection_label.grid(row=0, column=1, sticky="w", padx=(8, 0))
+        ttk.Button(status, text="En" if self.settings.language == "zh" else "中", width=4,
+                   command=self.toggle_language).grid(row=0, column=2, sticky="e")
+        ttk.Label(status, text=tr("目前")).grid(row=1, column=0, sticky="nw", pady=(4, 0))
+        # Two fixed lines: status changes never resize or re-flow the window.
+        self.status_label = tk.Label(status, text="", anchor="nw", justify="left", height=2,
+                                     wraplength=self._px(430))
+        self.status_label.grid(row=1, column=1, columnspan=2, sticky="new", padx=(8, 0), pady=(4, 0))
+        ttk.Label(
+            status, foreground="#666666", wraplength=self._px(480), justify="left",
+            text=tr("提示：Esc 可立即停止，使用前請確認遊戲與服務規範，使用後果由使用者自行負責。"),
+        ).grid(row=2, column=0, columnspan=3, sticky="w", pady=(4, 0))
+
+        self.refresh_macro_list(self.settings.last_macro)
+
+    # -- macro list ---------------------------------------------------------------
+
+    def refresh_macro_list(self, select=None):
+        names = self.library.names()
+        self.macro_list.delete(0, "end")
+        for name in names:
+            self.macro_list.insert("end", name)
+        if select in names:
+            index = names.index(select)
+            self.macro_list.selection_set(index)
+            self.macro_list.see(index)
+        self.select_macro()
+        self._triggers = self.library.trigger_settings()
+        if self._trigger_monitor is not None:
+            self._trigger_monitor.set_triggers({name: buttons for name, (buttons, _mode)
+                                                in self._triggers.items()})
+
+    def select_macro(self):
+        if self.recorder is not None:
+            return
+        selection = self.macro_list.curselection()
+        self.macro = None
+        if selection:
+            name = self.macro_list.get(selection[0])
+            try:
+                self.macro = self.library.load(name)
+            except (OSError, MacroFormatError) as exc:
+                self._message(self.tr("無法讀取巨集：{error}").format(error=exc))
+            else:
+                self.settings.last_macro = name
+                self._persist_settings()
+        self.refresh_steps()
+        self._show_trigger()
+
+    def _show_trigger(self):
+        trigger = self.macro.trigger if self.macro else ()
+        text = " + ".join(trigger) if trigger else self.tr("未設定")
+        if trigger:
+            text += self.tr("（按住時重複）") if self.macro.trigger_mode == "hold" else self.tr("（按一下播放一次）")
+        self.trigger_label.configure(text=text, foreground="" if trigger else "#888888")
+
+    def refresh_steps(self, steps=None, select=()):
+        self.tree.delete(*self.tree.get_children())
+        if steps is None:
+            steps = self.macro.steps if self.macro else []
+        for index, step in enumerate(steps):
+            self.tree.insert("", "end", iid=str(index), values=(
+                index + 1, format_keys(step.keys) or "—",
+                " + ".join(self.tr(MOUSE_LABEL[name]) for name in step.mouse) or "—",
+                step.duration_ms,
+            ))
+        for index in select:
+            if 0 <= index < len(steps):
+                self.tree.selection_add(str(index))
+        total = sum(step.duration_ms for step in steps) / 1000.0
+        self.total_label.configure(text=self.tr("共 {count} 步，總長 {seconds:.2f} 秒").format(
+            count=len(steps), seconds=total))
+
+    def _save_macro(self):
+        try:
+            self.library.save(self.macro)
+        except OSError as exc:
+            self._message(self.tr("無法儲存巨集：{error}").format(error=exc))
+        self._triggers = self.library.trigger_settings()
+        if self._trigger_monitor is not None:
+            self._trigger_monitor.set_triggers({name: buttons for name, (buttons, _mode)
+                                                in self._triggers.items()})
+
+    def _ask_name(self, title, initial=""):
+        dialog = self._new_dialog(title)
+        frame = ttk.Frame(dialog, padding=14)
+        frame.pack(fill="both", expand=True)
+        ttk.Label(frame, text=self.tr("名稱")).grid(row=0, column=0, sticky="w")
+        value = tk.StringVar(value=initial)
+        entry = ttk.Entry(frame, textvariable=value, width=32)
+        entry.grid(row=0, column=1, sticky="ew", padx=(8, 0))
+        result = []
+
+        def accept():
+            name = value.get().strip()
+            if name:
+                result.append(name)
+                dialog.destroy()
+
+        self._dialog_buttons(frame, 1, accept, dialog.destroy)
+        dialog.bind("<Return>", lambda _event: accept())
+        self._show_dialog(dialog, entry)
+        return result[0] if result else None
+
+    def _unique(self, name, current=None):
+        if name != current and self.library.exists(name):
+            self._message(self.tr("已有同名巨集。"))
+            return False
+        return True
+
+    def new_macro(self):
+        if self._busy():
+            return
+        name = self._ask_name(self.tr("新增巨集"))
+        if name and self._unique(name):
+            self.macro = Macro(name)
+            self._save_macro()
+            self.refresh_macro_list(name)
+
+    def rename_macro(self):
+        if self.macro is None or self._busy():
+            return
+        old = self.macro.name
+        name = self._ask_name(self.tr("重新命名"), old)
+        if name and name != old and self._unique(name, old):
+            try:
+                self.library.rename(old, name)
+            except (OSError, MacroFormatError) as exc:
+                self._message(self.tr("無法儲存巨集：{error}").format(error=exc))
+                return
+            self.refresh_macro_list(name)
+
+    def _free_name(self, base):
+        name, number = base, 2
+        while self.library.exists(name):
+            name, number = f"{base} ({number})", number + 1
+        return name
+
+    def import_macro(self):
+        if self._busy():
+            return
+        path = filedialog.askopenfilename(
+            parent=self.root, title=self.tr("匯入..."),
+            filetypes=((self.tr("巨集檔案"), "*.json"), (self.tr("所有檔案"), "*.*")),
+        )
+        if not path:
+            return
+        try:
+            macro = MacroLibrary.load_file(path)
+        except (OSError, MacroFormatError) as exc:
+            self._message(self.tr("無法讀取巨集：{error}").format(error=exc))
+            return
+        macro.name = self._free_name(macro.name)
+        self.macro = macro
+        self._save_macro()
+        self.refresh_macro_list(macro.name)
+
+    def export_macro(self):
+        if self.macro is None:
+            return
+        path = filedialog.asksaveasfilename(
+            parent=self.root, title=self.tr("匯出..."), defaultextension=".json",
+            initialfile=self.library.path_for(self.macro.name).name,
+            filetypes=((self.tr("巨集檔案"), "*.json"),),
+        )
+        if path:
+            try:
+                MacroLibrary.write_file(self.macro, path)
+            except OSError as exc:
+                self._message(self.tr("無法儲存巨集：{error}").format(error=exc))
+
+    def delete_macro(self):
+        if self.macro is None or self._busy():
+            return
+        if self._message(self.tr("刪除巨集「{name}」？").format(name=self.macro.name), ask=True):
+            self.library.delete(self.macro.name)
+            self.macro = None
+            self.refresh_macro_list()
+
+    # -- steps --------------------------------------------------------------------
+
+    def _selected_steps(self):
+        return sorted(int(item) for item in self.tree.selection())
+
+    def _need_macro(self):
+        if self.macro is None:
+            self._message(self.tr("請先選擇或新增一個巨集。"))
+            return False
+        return not self._busy()
+
+    def add_step(self):
+        if not self._need_macro():
+            return
+        step = self.edit_step_dialog(Step(100))
+        if step is not None:
+            selected = self._selected_steps()
+            index = selected[-1] + 1 if selected else len(self.macro.steps)
+            self.macro.steps.insert(index, step)
+            self._save_macro()
+            self.refresh_steps(select=(index,))
+
+    def edit_step(self):
+        selected = self._selected_steps()
+        if not self._need_macro() or len(selected) != 1:
+            return
+        step = self.edit_step_dialog(self.macro.steps[selected[0]])
+        if step is not None:
+            self.macro.steps[selected[0]] = step
+            self._save_macro()
+            self.refresh_steps(select=selected)
+
+    def delete_steps(self):
+        selected = self._selected_steps()
+        if not self._need_macro() or not selected:
+            return
+        for index in reversed(selected):
+            del self.macro.steps[index]
+        self._save_macro()
+        self.refresh_steps()
+
+    def move_step(self, offset):
+        selected = self._selected_steps()
+        if not self._need_macro() or len(selected) != 1:
+            return
+        index, target = selected[0], selected[0] + offset
+        if 0 <= target < len(self.macro.steps):
+            steps = self.macro.steps
+            steps[index], steps[target] = steps[target], steps[index]
+            self._save_macro()
+            self.refresh_steps(select=(target,))
+
+    def edit_step_dialog(self, step):
+        tr = self.tr
+        dialog = self._new_dialog(tr("編輯步驟"))
+        frame = ttk.Frame(dialog, padding=14)
+        frame.pack(fill="both", expand=True)
+        ttk.Label(frame, text=tr("按鍵")).grid(row=0, column=0, sticky="w")
+        keys = tk.StringVar(value=format_keys(step.keys))
+        entry = ttk.Entry(frame, textvariable=keys, width=30)
+        entry.grid(row=0, column=1, sticky="ew", padx=(8, 0))
+        ttk.Label(frame, foreground="#666666", wraplength=self._px(360), justify="left",
+                  text=tr("以 + 連接，例如 CTRL+C、SHIFT+F1、SPACE；空白表示不按鍵盤。")).grid(
+            row=1, column=1, sticky="w", padx=(8, 0), pady=(2, 0))
+        ttk.Label(frame, text=tr("滑鼠")).grid(row=2, column=0, sticky="w", pady=(10, 0))
+        mouse_row = ttk.Frame(frame)
+        mouse_row.grid(row=2, column=1, sticky="w", padx=(8, 0), pady=(10, 0))
+        mouse = {}
+        for name in MOUSE_ORDER:
+            mouse[name] = tk.BooleanVar(value=name in step.mouse)
+            ttk.Checkbutton(mouse_row, text=tr(MOUSE_LABEL[name]), variable=mouse[name]).pack(
+                side="left", padx=(0, 12))
+        ttk.Label(frame, text=tr("持續 ms")).grid(row=3, column=0, sticky="w", pady=(10, 0))
+        duration = tk.StringVar(value=str(step.duration_ms))
+        ttk.Spinbox(frame, from_=MIN_STEP_MS, to=MAX_STEP_MS, increment=10, width=10,
+                    textvariable=duration).grid(row=3, column=1, sticky="w", padx=(8, 0), pady=(10, 0))
+        result = []
+
+        def accept():
+            try:
+                parsed = parse_keys(keys.get())
+                ms = int(duration.get())
+                result.append(Step(ms, parsed, tuple(name for name, var in mouse.items() if var.get())))
+            except (ValueError, MacroFormatError) as exc:
+                self._message(tr("步驟無效：{error}").format(error=exc), parent=dialog)
+                return
+            dialog.destroy()
+
+        self._dialog_buttons(frame, 4, accept, dialog.destroy)
+        dialog.bind("<Return>", lambda _event: accept())
+        self._show_dialog(dialog, entry)
+        return result[0] if result else None
+
+    # -- trigger ------------------------------------------------------------------
+
+    def edit_trigger(self):
+        if not self._need_macro():
+            return
+        tr = self.tr
+        dialog = self._new_dialog(tr("設定觸發鍵"))
+        frame = ttk.Frame(dialog, padding=14)
+        frame.pack(fill="both", expand=True)
+        ttk.Label(frame, wraplength=self._px(440), justify="left",
+                  text=tr("同時按住這些手把按鍵即播放「{name}」。").format(name=self.macro.name)).grid(
+            row=0, column=0, sticky="w")
+        grid = ttk.Frame(frame)
+        grid.grid(row=1, column=0, sticky="w", pady=(10, 0))
+        pressed = {}
+        for index, name in enumerate(SWITCH_BUTTON_ORDER):
+            pressed[name] = tk.BooleanVar(value=name in self.macro.trigger)
+            ttk.Checkbutton(grid, text=name, variable=pressed[name]).grid(
+                row=index // 7, column=index % 7, sticky="w", padx=(0, 10), pady=1)
+        mode = tk.StringVar(value=self.macro.trigger_mode)
+        modes = ttk.Frame(frame)
+        modes.grid(row=2, column=0, sticky="w", pady=(10, 0))
+        for row, (value, label) in enumerate((
+            ("press", "按一下：播放一次，播放中再按一次停止"),
+            ("hold", "按住時重複：按住時不停重複播放，放開立即停止"),
+        )):
+            ttk.Radiobutton(modes, text=tr(label), value=value, variable=mode).grid(
+                row=row, column=0, sticky="w", pady=1)
+        ttk.Label(frame, foreground="#666666", justify="left", wraplength=self._px(440),
+                  text=tr("這裡用的是手把本身的按鍵（映射前）。在 S2P 把觸發鍵設成「無」，遊戲就不會收到它。")).grid(
+            row=3, column=0, sticky="w", pady=(10, 0))
+        result = []
+
+        def accept(clear=False):
+            chosen = () if clear else tuple(name for name, var in pressed.items() if var.get())
+            for other, (buttons, _mode) in self._triggers.items():
+                if chosen and other != self.macro.name and set(buttons) == set(chosen):
+                    self._message(tr("這組觸發鍵已用於「{name}」。").format(name=other), parent=dialog)
+                    return
+            result.append((chosen, "press" if clear else mode.get()))
+            dialog.destroy()
+
+        row = ttk.Frame(frame)
+        row.grid(row=4, column=0, sticky="ew", pady=(14, 0))
+        ttk.Button(row, text=tr("清除"), command=lambda: accept(clear=True)).pack(side="left")
+        ttk.Button(row, text=tr("取消"), command=dialog.destroy).pack(side="right")
+        ok = ttk.Button(row, text=tr("確定"), command=accept)
+        ok.pack(side="right", padx=(0, 6))
+        self._show_dialog(dialog, ok)
+        if result:
+            self.macro.trigger, self.macro.trigger_mode = result[0]
+            self._save_macro()
+            self._show_trigger()
+
+    def _triggers_toggled(self):
+        self.settings.triggers_enabled = bool(self.triggers_var.get())
+        self._persist_settings()
+
+    def _gap_changed(self):
+        try:
+            value = max(0, min(5000, int(self.gap_var.get())))
+        except ValueError:
+            value = self.settings.loop_gap_ms
+        self.gap_var.set(str(value))
+        self.settings.loop_gap_ms = value
+        self._persist_settings()
+
+    def _update_trigger_monitor(self):
+        wanted = (self.settings.triggers_enabled and self.client is not None
+                  and "read" in self.client.granted and bool(self._triggers))
+        monitor = self._trigger_monitor
+        if monitor is not None and (not wanted or not monitor.running
+                                    or monitor.source != self.client.get_input):
+            monitor.stop()
+            self._trigger_monitor = None
+            self._stop_hold()
+        if wanted and self._trigger_monitor is None:
+            monitor = TriggerMonitor(self.client.get_input,
+                                     lambda event, name: self._trigger_events.put((event, name)))
+            monitor.set_triggers({name: buttons for name, (buttons, _mode) in self._triggers.items()})
+            monitor.start()
+            self._trigger_monitor = monitor
+
+    def _handle_triggers(self):
+        while True:
+            try:
+                event, name = self._trigger_events.get_nowait()
+            except queue.Empty:
+                return
+            settings = self._triggers.get(name)
+            if settings is None or self.recorder is not None:
+                continue
+            mode = settings[1]
+            if event == "release":
+                if mode == "hold" and self._hold_playing == name:
+                    self._stop_hold()
+                continue
+            if mode == "press" and self.player.running and self.player.name == name:
+                self.player.stop()  # pressed again while playing: stop
+                continue
+            self._play(name, loops=0 if mode == "hold" else 1)
+            if mode == "hold":
+                self._hold_playing = name
+
+    def _stop_hold(self):
+        if self._hold_playing is not None:
+            self._hold_playing = None
+            self.player.stop()
+
+    # -- playback -----------------------------------------------------------------
+
+    def _busy(self):
+        return self.recorder is not None
+
+    def _play(self, name, loops=1):
+        try:
+            macro = self.macro if self.macro and self.macro.name == name else self.library.load(name)
+        except (OSError, MacroFormatError) as exc:
+            self._set_status("無法讀取巨集：{error}", error=exc)
+            return
+        if not macro.steps:
+            self._set_status("「{name}」沒有任何步驟。", name=name)
+            return
+        if self.client is None or "desktop_input" not in self.client.granted:
+            self._set_status("尚未連接 S2P，或未允許「送出鍵盤／滑鼠」。")
+            return
+        if self.player.running:
+            self.player.stop()
+        self.player.play(macro.steps, loops=loops, loop_gap_ms=self.settings.loop_gap_ms, name=name,
+                         on_finished=lambda done, error: self._finished.put((name, done, error)))
+        self._set_status("播放中：{name}", name=name)
+
+    def play_selected(self):
+        if self.macro is None:
+            self._message(self.tr("請先選擇或新增一個巨集。"))
+            return
+        if not self._busy():
+            self._play(self.macro.name)
+
+    def stop_all(self):
+        self._hold_playing = None
+        if self.player.running:
+            self.player.stop()
+        if self.recorder is not None:
+            self._finish_recording()
+
+    # -- recording ----------------------------------------------------------------
+
+    def start_recording(self):
+        if not self._need_macro():
+            return
+        if self.player.running:
+            self.player.stop()
+        self._update_window_rect()
+        recorder = self._recorder_factory(ignore_point=self._inside_window)
+        try:
+            recorder.start()
+        except OSError as exc:
+            self._set_status("無法開始錄製：{error}", error=exc)
+            return
+        self.recorder = recorder
+        self._set_status("錄製中：直接操作鍵盤與滑鼠，按 Esc 或「停止」結束。")
+
+    def _update_window_rect(self):
+        root = self.root
+        self._window_rect = (root.winfo_rootx(), root.winfo_rooty(),
+                             root.winfo_rootx() + root.winfo_width(),
+                             root.winfo_rooty() + root.winfo_height())
+
+    def _inside_window(self, x, y):
+        left, top, right, bottom = self._window_rect  # read by the hook thread
+        return left <= x < right and top <= y < bottom
+
+    def _finish_recording(self):
+        recorder, self.recorder = self.recorder, None
+        steps = recorder.finish()
+        skipped = len(recorder.skipped)
+        if steps:
+            self.macro.steps = steps
+            self._save_macro()
+            self._set_status("錄製完成：{count} 步。", count=len(steps))
+        else:
+            self._set_status("沒有錄到任何按鍵。")
+        if skipped:
+            self._status = (self._status[0] + "\n" + "有 {skipped} 個按鍵 S2P 無法送出，已略過。",
+                            dict(self._status[1], skipped=skipped))
+        self.refresh_steps()
+
+    # -- status, settings, language -------------------------------------------------
+
+    def _set_status(self, text, **values):
+        self._status = (text, values)
+
+    def _render(self):
+        tr = self.tr
+        state, detail = self._connection_state
+        if state == "connected":
+            client = self.client
+            missing = [label for capability, label in (("desktop_input", "送出鍵盤／滑鼠"),
+                                                       ("read", "讀取控制器狀態"))
+                       if client is not None and capability not in client.granted]
+            text = tr("已連接 S2P")
+            if missing:
+                text += tr("（未允許：{names}）").format(names="、".join(tr(name) for name in missing))
+        elif state == "rejected":
+            text = tr("S2P 拒絕連線：{reason}").format(reason=tr(REJECT_REASON.get(detail, detail)))
+        else:
+            text = tr("等待 S2P-XInput-Lite…")
+        self.connection_label.configure(text=f"● {text}", fg=COLORS.get(state, COLORS["connecting"]))
+        source, values = self._status
+        lines = [tr(line) for line in source.split("\n")]
+        self.status_label.configure(text="\n".join(lines).format(**values))
+        busy = self.recorder is not None
+        self.record_button.state(["disabled"] if busy or self.player.running else ["!disabled"])
+        self.play_button.state(["disabled"] if busy or self.player.running else ["!disabled"])
+        self.stop_button.state(["!disabled"] if busy or self.player.running else ["disabled"])
+
+    def _persist_settings(self):
+        try:
+            self.settings.save(self.settings_path)
+        except OSError:
+            pass
+
+    def toggle_language(self):
+        self.settings.language = "en" if self.settings.language == "zh" else "zh"
+        self.tr.language = self.settings.language
+        self._persist_settings()
+        if getattr(self, "tray", None) is not None:
+            self.tray.update_labels(self.tr("顯示"), self.tr("結束"))
+        self.build()
+        root = self.root
+        root.update_idletasks()
+        if root.winfo_reqwidth() > root.winfo_width() or root.winfo_reqheight() > root.winfo_height():
+            # Grow only: never shrink or bounce.
+            root.geometry(f"{max(root.winfo_width(), root.winfo_reqwidth())}x"
+                          f"{max(root.winfo_height(), root.winfo_reqheight())}")
+
+    # -- dialogs ------------------------------------------------------------------
+
+    def _new_dialog(self, title, parent=None):
+        parent = parent or self.root
+        dialog = tk.Toplevel(parent)
+        dialog.withdraw()
+        dialog.title(title)
+        if self.root.state() != "withdrawn":
+            dialog.transient(parent)
+        dialog.resizable(False, False)
+        if self._icons:
+            dialog.iconphoto(False, *self._icons)
+        return dialog
+
+    def _show_dialog(self, dialog, focus):
+        center_window(dialog, dialog.master)
+        dialog.deiconify()
+        dialog.lift()
+        dialog.grab_set()
+        focus.focus_set()
+        dialog.wait_window(dialog)
+
+    def _dialog_buttons(self, frame, row, accept, cancel):
+        buttons = ttk.Frame(frame)
+        buttons.grid(row=row, column=0, columnspan=2, sticky="e", pady=(14, 0))
+        ttk.Button(buttons, text=self.tr("取消"), command=cancel).pack(side="right")
+        ttk.Button(buttons, text=self.tr("確定"), command=accept).pack(side="right", padx=(0, 6))
+
+    def _message(self, text, ask=False, parent=None):
+        """Centered message; with ``ask`` it returns OK (True) or Cancel."""
+        tr = self.tr
+        dialog = self._new_dialog(APP_TITLE, parent)
+        frame = ttk.Frame(dialog, padding=(18, 16))
+        frame.pack(fill="both", expand=True)
+        ttk.Label(frame, text=text, wraplength=self._px(420), justify="left").pack(anchor="w")
+        result = tk.BooleanVar(value=False)
+        buttons = ttk.Frame(frame)
+        buttons.pack(anchor="e", pady=(16, 0))
+
+        def choose(value):
+            result.set(value)
+            dialog.destroy()
+
+        if ask:
+            ttk.Button(buttons, text=tr("取消"), command=lambda: choose(False)).pack(side="right")
+        ok = ttk.Button(buttons, text=tr("確定"), command=lambda: choose(True))
+        ok.pack(side="right", padx=(0, 6) if ask else 0)
+        dialog.protocol("WM_DELETE_WINDOW", lambda: choose(False))
+        dialog.bind("<Escape>", lambda _event: choose(False))
+        dialog.bind("<Return>", lambda _event: ok.invoke())
+        self._show_dialog(dialog, ok)
+        return result.get()
+
+    def show_notice(self):
+        tr = self.tr
+        notice = NOTICE[self.settings.language]
+        dialog = self._new_dialog(tr("使用聲明"))
+        frame = ttk.Frame(dialog, padding=(18, 16))
+        frame.pack(fill="both", expand=True)
+        frame.columnconfigure(1, weight=1)
+        wrap = self._px(440)
+        row = 0
+        for line in notice["intro"]:
+            ttk.Label(frame, text=line, wraplength=wrap, justify="left").grid(
+                row=row, column=0, columnspan=2, sticky="w")
+            row += 1
+        ttk.Separator(frame).grid(row=row, column=0, columnspan=2, sticky="ew", pady=10)
+        row += 1
+        ttk.Label(frame, text=notice["heading"]).grid(row=row, column=0, columnspan=2, sticky="w", pady=(0, 4))
+        row += 1
+        for number, item in enumerate(notice["items"], start=1):
+            ttk.Label(frame, text=f"{number}.").grid(row=row, column=0, sticky="ne", padx=(8, 6), pady=1)
+            ttk.Label(frame, text=item, wraplength=wrap, justify="left").grid(row=row, column=1, sticky="w", pady=1)
+            row += 1
+        accepted = tk.BooleanVar(value=False)
+        buttons = ttk.Frame(frame)
+        buttons.grid(row=row, column=0, columnspan=2, sticky="e", pady=(16, 0))
+
+        def accept():
+            accepted.set(True)
+            dialog.destroy()
+
+        ttk.Button(buttons, text=tr("結束"), command=dialog.destroy).pack(side="right")
+        ok = ttk.Button(buttons, text=tr("我已了解"), command=accept)
+        ok.pack(side="right", padx=(0, 6))
+        dialog.protocol("WM_DELETE_WINDOW", dialog.destroy)
+        self._show_dialog(dialog, ok)
+        if accepted.get():
+            self.settings.notice_accepted = True
+            self._persist_settings()
+        return accepted.get()
+
+    # -- window / tray --------------------------------------------------------------
+
+    def hide_to_tray(self):
+        if self.tray is None or not self.tray.show():
+            self.close()
+            return
+        if not self.settings.tray_hint_shown:
+            self.settings.tray_hint_shown = True
+            self._persist_settings()
+            self._message(self.tr(
+                "S2P-KBM-Macro 會在系統匣繼續執行，手把觸發仍然有效。\n"
+                "在系統匣圖示按右鍵選「結束」才會完全關閉。"
+            ))
+        self.root.withdraw()
+        self._hidden = True
+
+    def show_window(self):
+        if self.tray is not None:
+            self.tray.hide()
+        self._hidden = False
+        self.root.deiconify()
+        self.root.lift()
+        bring_to_front(self.root)
+        try:
+            self.root.focus_force()
+        except tk.TclError:
+            pass
+
+    def _handle_window_requests(self):
+        while True:
+            try:
+                request = self._show_requests.get_nowait()
+            except queue.Empty:
+                break
+            if request == "exit":
+                self.close()
+                return False
+            self.show_window()
+        if self.tray is None:
+            return True
+        while True:
+            action = self.tray.get_action()
+            if action is None:
+                return True
+            if action == "show":
+                self.show_window()
+            elif action == "exit":
+                self.close()
+                return False
+
+    def _tick(self):
+        self._tick_job = None
+        try:
+            if not self.root.winfo_exists():
+                return
+        except tk.TclError:
+            return
+        if not self._handle_window_requests():
+            return
+        while True:
+            try:
+                _name, _done, error = self._finished.get_nowait()
+            except queue.Empty:
+                break
+            if not self.player.running:
+                if error is not None:
+                    self._set_status("播放中斷：{error}", error=error)
+                elif self._status[0] == "播放中：{name}":
+                    self._set_status("就緒")
+        recorder = self.recorder
+        if recorder is not None:
+            self._update_window_rect()
+            if recorder.stop_requested.is_set():
+                self._finish_recording()
+            else:
+                self.refresh_steps(steps=recorder.preview_steps())
+                self._set_status("錄製中：{seconds:.1f} 秒，{count} 次變化。按 Esc 或「停止」結束。",
+                                 seconds=recorder.elapsed, count=recorder.change_count)
+        self._update_trigger_monitor()
+        self._handle_triggers()
+        self._render()
+        self._tick_job = self.root.after(50, self._tick)
+
+    def close(self):
+        try:
+            self.stop_all()
+        finally:
+            if self._trigger_monitor is not None:
+                self._trigger_monitor.stop()
+            if getattr(self, "tray", None) is not None:
+                self.tray.stop()
+                self.tray = None
+            self.connection.stop()
+            if self._tick_job is not None:
+                self.root.after_cancel(self._tick_job)
+                self._tick_job = None
+            self.root.destroy()
+
+
+def main():
+    requests = queue.SimpleQueue()
+    instance = SingleInstance(lambda: requests.put("show"), INSTANCE_EVENT)
+    if not instance.acquire():
+        return
+    try:
+        enable_dpi_awareness()
+        root = tk.Tk()
+        KbmApp(root, show_requests=requests)
+        root.mainloop()
+    finally:
+        instance.release()
+
+
+if __name__ == "__main__":
+    main()

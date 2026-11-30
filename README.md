@@ -1,6 +1,6 @@
 # S2P-Extensions
 
-[繁體中文](README_zh-TW.md) · [User Guide](manual/USER_GUIDE.md) · [S2P-Joystick-Macro](macro/README.md) · [S2P-Sim-Hardware](sim/README.md) · [Developing tools](docs/development.md) · [S2P-XInput-Lite](https://github.com/duoduo-88/S2P-XInput-Lite)
+[繁體中文](README_zh-TW.md) · [User Guide](manual/USER_GUIDE.md) · [S2P-Joystick-Macro](macro/README.md) · [S2P-Sim-Hardware](sim/README.md) · [S2P-KBM-Macro](kbm/README.md) · [Developing tools](docs/development.md) · [S2P-XInput-Lite](https://github.com/duoduo-88/S2P-XInput-Lite)
 
 Optional extension tools for [S2P-XInput-Lite](https://github.com/duoduo-88/S2P-XInput-Lite).
 Each tool is an independent program that submits input or reads controller
@@ -13,7 +13,8 @@ any of these tools.
 | `sdk/` | Shared IPC client (`s2p_ext`), tray icon and single-instance helpers, standard library only | Available |
 | `macro/` | S2P-Joystick-Macro: record, play back and edit controller button and stick input | Available (v0.1.0) |
 | `sim/` | S2P-Sim-Hardware: send S2P's keyboard/mouse mappings through the ESP32's USB keyboard and mouse | Available (v0.1.0, needs S2P-XInput-Lite 0.8.4) |
-| `manual/` | Shared user guide; each tool's own guide is in its folder (`macro/manual/`, `sim/manual/`) | Available |
+| `kbm/` | S2P-KBM-Macro: controller buttons play keyboard/mouse macros through S2P | Available (v0.1.0, needs S2P-XInput-Lite 0.8.4) |
+| `manual/` | Shared user guide; each tool's own guide is in its folder (`macro/manual/`, `sim/manual/`, `kbm/manual/`) | Available |
 | `docs/` | Developer documentation | Available |
 | `release/`, `scripts/` | Release zip READMEs, the packaging script and the playback timing measurement | Available |
 | `tests/` | Unit tests and integration tests against S2P | Available |
