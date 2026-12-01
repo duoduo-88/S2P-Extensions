@@ -56,6 +56,9 @@ mode uses are listed (no diagonals in 4-way mode).
 | **Injected** | Media and volume keys: no USB keyboard code, so S2P injects them |
 | **Partly injected** | A combination that includes a media or volume key |
 
+While the hardware output is not active (unchecked, or for the reason the
+output line gives), every row shows **Injected**: S2P injects all mappings.
+
 The grey line below the output shows how many times, since the ESP32 was
 plugged in, it released held keys itself because S2P sent no update for 0.5 s.
 An occasional count is harmless: a short PC stall, a settings change or a
@@ -76,6 +79,11 @@ the same explanation.
   not keyboard keys, so the two tools do not interfere.
 
 ## 5. Troubleshooting
+
+When the hardware output cannot start, the output line says why and every
+mapping shows **Injected**:
+
+![Injected output because the controller is not connected through the ESP32 Bridge](assets/injected.png)
 
 | Message | What to do |
 |---|---|

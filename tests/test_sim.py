@@ -257,13 +257,26 @@ class AppTests(unittest.TestCase):
         app._render()
         self.assertIn("軟體模擬中", app.output_label.cget("text"))
         self.assertFalse(AppSettings.load(Path(self.folder.name) / "settings.json").use_hardware)
+        # With the output off every mapping is injected, whatever its key.
+        rows = [app.tree.item(item, "values") for item in app.tree.get_children()]
+        self.assertEqual([row[3] for row in rows], ["軟體模擬"] * 3)
+        self.assertEqual(app.mapping_note.cget("text"), "實體輸出未啟用，所有映射都由 S2P 軟體模擬。")
 
         app.toggle_language()
         app._render()
         self.assertIn("Connected to S2P", app.connection_label.cget("text"))
         rows = [app.tree.item(item, "values") for item in app.tree.get_children()]
-        self.assertEqual(rows[0][1:], ("Keyboard", "SPACE", "Hardware"))
+        self.assertEqual(rows[0][1:], ("Keyboard", "SPACE", "Injected"))
         self.assertEqual(rows[2][0], "Left stick ↑")
+
+        # Turned on again: the list follows at once.
+        app.use_var.set(True)
+        app.toggle_output()
+        app.sync.step()
+        app._render()
+        rows = [app.tree.item(item, "values") for item in app.tree.get_children()]
+        self.assertEqual([row[3] for row in rows], ["Hardware", "Injected", "Hardware"])
+        self.assertIn("Media and volume keys", app.mapping_note.cget("text"))
 
     def test_close_button_keeps_the_output_running(self):
         app = self.app

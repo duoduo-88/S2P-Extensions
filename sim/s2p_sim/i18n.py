@@ -51,6 +51,9 @@ EN = {
     "媒體鍵與音量鍵沒有 USB 鍵盤代碼，仍由 S2P 軟體模擬。": (
         "Media and volume keys have no USB keyboard code, so S2P still injects them."
     ),
+    "實體輸出未啟用，所有映射都由 S2P 軟體模擬。": (
+        "Hardware output is not active, so S2P injects every mapping."
+    ),
     "ESP32 逾時自動放開按鍵：{count} 次": "Keys the ESP32 released after a timeout: {count}",
     (
         "S2P 會在按住映射按鍵時持續通知 ESP32；超過 0.5 秒沒收到時，ESP32 會自己放開按住的按鍵，避免卡鍵。"

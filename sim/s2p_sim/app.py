@@ -320,13 +320,16 @@ class SimApp:
             help_label.pack_forget()
 
         rows = tuple(snapshot.mappings)
-        if rows != self._shown:
-            self._shown = rows
+        # Only while S2P's output really goes through the ESP32 can a mapping
+        # leave it; otherwise S2P injects every one of them.
+        active = bool(snapshot.connected and snapshot.granted and status and status.get("active"))
+        if (rows, active) != self._shown:
+            self._shown = (rows, active)
             self.tree.delete(*self.tree.get_children())
             routes = set()
             for item in rows:
                 kind = item.get("kind", "")
-                route = output_route(kind, item.get("target"))
+                route = output_route(kind, item.get("target")) if active else "injected"
                 routes.add(route)
                 self.tree.insert("", "end", values=(
                     mapping_source(item, tr),
@@ -337,7 +340,9 @@ class SimApp:
             notes = []
             if not rows and snapshot.granted:
                 notes.append(tr("目前方案沒有映射到鍵盤或滑鼠的按鍵或搖桿方向。"))
-            if routes & {"injected", "mixed"}:
+            if rows and not active:
+                notes.append(tr("實體輸出未啟用，所有映射都由 S2P 軟體模擬。"))
+            elif routes & {"injected", "mixed"}:
                 notes.append(tr("媒體鍵與音量鍵沒有 USB 鍵盤代碼，仍由 S2P 軟體模擬。"))
             self.mapping_note.configure(text="\n".join(notes))
 
