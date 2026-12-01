@@ -55,12 +55,11 @@ EN = {
     "顯示": "Show",
     "結束": "Exit",
     (
-        "S2P-Sim-Hardware 會在系統匣繼續執行，實體輸出維持有效。\n"
-        "在系統匣圖示按右鍵選「結束」才會完全關閉，S2P 隨即改回軟體模擬。"
+        "視窗已關閉，S2P-Sim-Hardware 仍在背景執行，實體輸出維持有效。\n"
+        "要再開啟，請在 S2P 系統匣選單點工具名稱，或在擴充工具視窗按「開啟」；在擴充工具停用它就會結束。"
     ): (
-        "S2P-Sim-Hardware keeps running in the notification area, and the hardware "
-        "output stays on.\nRight-click the tray icon and choose Exit to quit; S2P then "
-        "returns to injected output."
+        "The window is closed, but S2P-Sim-Hardware keeps running in the background "
+        "and the hardware output stays on.\nTo show it again, click its name in S2P's tray menu or choose Open in S2P's Extensions window. Disable it there to quit."
     ),
     "使用聲明": "Notice",
     "我已了解": "I understand",

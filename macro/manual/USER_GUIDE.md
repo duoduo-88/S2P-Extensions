@@ -202,10 +202,9 @@ About 6 means 30 Hz, about 12 means 60 Hz, and all 20 means 144 Hz or more.
 
 ## 8. Running in the background
 
-- The X button does not quit: the window goes to the notification area, the
-  tool stays connected to S2P, and controller triggers keep working.
-- Click the notification area icon or choose **Show** to bring the window
-  back. Right-click it and choose **Quit** to close the tool.
+- The X button only closes the window: the tool stays connected to S2P, and
+  controller triggers keep working. Show it again by clicking its name in S2P's notification area menu or choosing **Open** in S2P's Extensions window.
+- To quit the tool, disable or remove it in S2P's Extensions window (S2P-XInput-Lite v0.8.4 or later), or close S2P.
 - Only one copy runs at a time. Starting the EXE again, or choosing **Open** in
   S2P, brings back the running copy's window.
 - Once the tool is enabled in S2P, S2P starts it in the background when the
@@ -223,7 +222,7 @@ About 6 means 30 Hz, about 12 means 60 Hz, and all 20 means 144 Hz or more.
 | A repeated button counts as one long press | Increase **Loop gap ms**. |
 | Stick moves are skipped | Another extension tool controls that stick; disable it or remove its stick use. |
 | The trigger does nothing | Check **Controller trigger**, set a combination with **Set Trigger...**, and allow reading controller state in S2P. |
-| The window does not appear when the EXE starts | The tool is already running in the notification area; click its icon. |
+| The window does not appear | The tool is running in the background. Click its name in S2P's notification area menu, choose **Open** in S2P, or start the EXE again. |
 
 Connection messages such as **unauthorized** are explained in the
 [S2P-Extensions User Guide](../../manual/USER_GUIDE.md#5-troubleshooting).

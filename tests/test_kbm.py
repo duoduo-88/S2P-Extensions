@@ -199,30 +199,6 @@ class FakeConnection:
         self.stopped = True
 
 
-class FakeTray:
-    def __init__(self, app):
-        self.visible = False
-        self.actions = []
-
-    def start(self):
-        return True
-
-    def show(self):
-        self.visible = True
-        return True
-
-    def hide(self):
-        self.visible = False
-
-    def get_action(self):
-        return self.actions.pop(0) if self.actions else None
-
-    def update_labels(self, *labels):
-        self.labels = labels
-
-    def stop(self):
-        pass
-
 
 class FakeRecorder(KeyboardMouseRecorder):
     def start(self):
@@ -246,7 +222,7 @@ class AppTests(unittest.TestCase):
             Macro("Copy", [Step(20, ("CTRL", "C"))], trigger=("ZR",), trigger_mode="press"))
         self.app = app_module.KbmApp(
             self.root, data_dir=self.folder.name, connection_factory=FakeConnection,
-            tray_factory=FakeTray, recorder_factory=FakeRecorder, start_hidden=False,
+            recorder_factory=FakeRecorder, start_hidden=False,
         )
 
     def tearDown(self):

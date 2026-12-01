@@ -55,8 +55,9 @@ report it.
 
 ## 4. Background and closing
 
-- The X button hides the window to the notification area; the hardware output
-  stays on. Right-click the icon and choose **Exit** to quit.
+- The X button only closes the window; the hardware output stays on.
+  Show it again by clicking its name in S2P's notification area menu or choosing **Open** in S2P's Extensions window.
+- To quit the tool, disable or remove it in S2P's Extensions window (S2P-XInput-Lite v0.8.4 or later), or close S2P.
 - When the tool exits or crashes, S2P closes, or the ESP32 disconnects, S2P
   returns to injected output and the ESP32 releases every key.
 - The ESP32 also releases every key after 0.5 s without an update from S2P,

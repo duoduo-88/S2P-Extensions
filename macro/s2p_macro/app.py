@@ -14,15 +14,14 @@ from tkinter import filedialog, messagebox, ttk
 from tkinter import font as tkfont
 
 from s2p_ext import AutoConnection, ExtensionClient
+from s2p_ext.single_instance import SingleInstance
 
 from . import __version__
 from .engine import MacroPlayer, MacroRecorder, TriggerMonitor
 from .i18n import NOTICE, Translator
 from .model import BUTTON_ORDER, Macro, MacroFormatError, MacroLibrary, Step
 from .settings import GAME_INPUT_RATES, SPEEDS, AppSettings, data_directory
-from .single_instance import SingleInstance
 from .tooltip_layout import wrap_tooltip_text
-from .tray import SystemTrayIcon
 
 APP_NAME = "S2P-Joystick-Macro"  # product name; never translated
 APP_TITLE = f"{APP_NAME} v{__version__}"
@@ -50,10 +49,11 @@ GAME_INPUT_HELP = (
     "3. 約 6 次有反應是 30 Hz，約 12 次是 60 Hz，20 次都有反應是 144 Hz 以上。"
 )
 BACKGROUND_ENV = "S2P_EXTENSION_BACKGROUND"  # set by S2P when it starts us itself
+INSTANCE_EVENT = "Local\\S2P-Joystick-Macro.Show"
 
 
 def started_in_background():
-    """S2P starts enabled tools with the connection; then stay in the tray."""
+    """S2P starts enabled tools with the connection; then stay hidden."""
     return os.environ.get(BACKGROUND_ENV) == "1" or "--background" in sys.argv[1:]
 
 
@@ -212,18 +212,9 @@ def make_icon(master, kind, size, color):
     return image
 
 
-def default_tray(app):
-    return SystemTrayIcon(
-        APP_TITLE,
-        show_label=app.tr("顯示"),
-        exit_label=app.tr("結束"),
-        icon_path=ASSETS / "icon.ico",
-    )
-
-
 class MacroApp:
     def __init__(self, root, data_dir=None, connection_factory=AutoConnection,
-                 tray_factory=default_tray, show_requests=None, start_hidden=None):
+                 show_requests=None, start_hidden=None):
         self.root = root
         self._show_requests = show_requests if show_requests is not None else queue.SimpleQueue()
         self._hidden = False
@@ -261,9 +252,9 @@ class MacroApp:
         # 480 px plus the Game input rate row, so the smallest window still
         # shows as many step rows as before that row was added.
         root.minsize(int(640 * self.scale), int(512 * self.scale))
-        # X keeps the tool running (and connected) in the notification area,
-        # so controller triggers still work; Exit there really quits.
-        root.protocol("WM_DELETE_WINDOW", self.hide_to_tray)
+        # X only closes the window: the tool keeps running (and connected), so
+        # controller triggers still work, and S2P's tray menu or Open shows it.
+        root.protocol("WM_DELETE_WINDOW", self.hide_window)
         root.bind("<Escape>", lambda _event: self.stop_all())
         self.body = None
         if start_hidden is None:
@@ -271,21 +262,15 @@ class MacroApp:
         # The notice must be seen once, so only start hidden after it was accepted.
         start_hidden = start_hidden and self.settings.notice_accepted
         if start_hidden:
-            root.withdraw()  # avoid a flash of the window before it goes to the tray
+            root.withdraw()  # avoid a flash of the window before it hides
         self.build()
         center_window(root)
         self._fit_window()
         if not self.settings.notice_accepted and not self.show_notice():
             self.root.after_idle(self.close)
             return
-        self.tray = tray_factory(self) if tray_factory else None
-        if self.tray is not None and not self.tray.start():
-            self.tray = None
         if start_hidden:
-            if self.tray is not None and self.tray.show():
-                self._hidden = True
-            else:
-                root.deiconify()  # no tray: a hidden window could not be reached
+            self._hidden = True  # S2P started it; S2P's tray menu or Open shows it
         self.connection.start()
         self._tick_job = self.root.after(100, self._tick)
 
@@ -540,9 +525,9 @@ class MacroApp:
         self.refresh_macro_list(self.settings.last_macro)
         self._render_connection()
 
-    def hide_to_tray(self):
-        """Hide the window but keep running; quit when no tray is available."""
-        if self.tray is None or not self.tray.show():
+    def hide_window(self):
+        """Close only the window; quit when S2P could not show it again."""
+        if not self._recallable():
             self.close()
             return
         self.root.withdraw()
@@ -552,13 +537,15 @@ class MacroApp:
             self._persist_settings()
             messagebox.showinfo(
                 APP_TITLE,
-                self.tr("S2P-Joystick-Macro 會在系統匣繼續執行，手把觸發仍然有效。\n"
-                        "在系統匣圖示按右鍵選「結束」才會完全關閉。"),
+                self.tr("視窗已關閉，S2P-Joystick-Macro 仍在背景執行，手把觸發仍然有效。\n"
+                        "要再開啟，請在 S2P 系統匣選單點工具名稱，或在擴充工具視窗按「開啟」；在擴充工具停用它就會結束。"),
             )
 
+    def _recallable(self):
+        """S2P can show the window again: it started this tool or is connected."""
+        return started_in_background() or self._connection_state[0] == "connected"
+
     def show_window(self):
-        if self.tray is not None:
-            self.tray.hide()
         self._hidden = False
         self.root.deiconify()  # also restores a minimized window (and keeps it maximized)
         self.root.lift()
@@ -578,17 +565,6 @@ class MacroApp:
                 self.close()  # S2P closed: stop playback, release input, quit
                 return
             self.show_window()
-        if self.tray is None:
-            return
-        while True:
-            action = self.tray.get_action()
-            if action is None:
-                return
-            if action == "show":
-                self.show_window()
-            elif action == "exit":
-                self.close()
-                return
 
     # -- status line (kept as source text so a language switch re-translates it) --
 
@@ -618,8 +594,6 @@ class MacroApp:
         self.settings.language = "en" if self.settings.language == "zh" else "zh"
         self.tr.language = self.settings.language
         self._persist_settings()
-        if self.tray is not None:
-            self.tray.update_labels(self.tr("顯示"), self.tr("結束"))
         self._shown_steps = []
         self.build()
         self._fit_window()
@@ -1443,9 +1417,6 @@ class MacroApp:
         finally:
             if self._trigger_monitor is not None:
                 self._trigger_monitor.stop()
-            if getattr(self, "tray", None) is not None:
-                self.tray.stop()
-                self.tray = None
             self.connection.stop()
             if self._tick_job is not None:
                 self.root.after_cancel(self._tick_job)
@@ -1465,7 +1436,10 @@ def enable_dpi_awareness():
 
 def main():
     requests = queue.SimpleQueue()
-    instance = SingleInstance(lambda: requests.put("show"))
+    # S2P disabling or removing the tool sets its quit event.
+    instance = SingleInstance(
+        lambda: requests.put("show"), INSTANCE_EVENT, on_quit=lambda: requests.put("exit"),
+    )
     if not instance.acquire():
         return  # the running copy shows its window instead
     try:

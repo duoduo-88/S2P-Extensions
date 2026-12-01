@@ -5,6 +5,7 @@ import re
 import tempfile
 import tkinter as tk
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 import _paths  # noqa: F401
@@ -202,31 +203,6 @@ class FakeConnection:
         self.stopped = True
 
 
-class FakeTray:
-    def __init__(self, app):
-        self.visible = False
-        self.actions = []
-        self.stopped = False
-
-    def start(self):
-        return True
-
-    def show(self):
-        self.visible = True
-        return True
-
-    def hide(self):
-        self.visible = False
-
-    def get_action(self):
-        return self.actions.pop(0) if self.actions else None
-
-    def update_labels(self, show_label, exit_label):
-        self.labels = (show_label, exit_label)
-
-    def stop(self):
-        self.stopped = True
-
 
 class ManualSync(HardwareSync):
     def start(self):
@@ -246,7 +222,7 @@ class AppTests(unittest.TestCase):
             Path(self.folder.name) / "settings.json")
         self.app = app_module.SimApp(
             self.root, data_dir=self.folder.name, connection_factory=FakeConnection,
-            sync_factory=ManualSync, tray_factory=FakeTray, start_hidden=False,
+            sync_factory=ManualSync, start_hidden=False,
         )
 
     def tearDown(self):
@@ -281,15 +257,33 @@ class AppTests(unittest.TestCase):
         rows = [app.tree.item(item, "values") for item in app.tree.get_children()]
         self.assertEqual(rows[0][1:], ("Keyboard", "SPACE", "Hardware"))
 
-    def test_tray_exit_hands_back_the_output_and_quits(self):
+    def test_close_button_keeps_the_output_running(self):
         app = self.app
         app.sync.step()
         client = app.connection.client
-        app.hide_to_tray()
-        self.assertTrue(app.tray.visible)
-        app.tray.actions.append("exit")
+        app.hide_window()
+        self.assertEqual(app.root.state(), "withdrawn")
+        self.assertFalse(app.connection.stopped)
+        self.assertNotEqual(client.calls[-1], ("set", False))
+        app._show_requests.put("show")  # S2P's tray menu or Open
+        app._tick()
+        self.assertNotEqual(app.root.state(), "withdrawn")
+
+    def test_disabling_in_s2p_hands_back_the_output_and_quits(self):
+        app = self.app
+        app.sync.step()
+        client = app.connection.client
+        app.hide_window()
+        app._show_requests.put("exit")  # S2P set the tool's quit event
         app._tick()
         self.assertEqual(client.calls[-1], ("set", False))
+        self.assertTrue(app.connection.stopped)
+
+    def test_close_button_quits_when_s2p_could_not_show_it_again(self):
+        app = self.app
+        app._connection_state = ("connecting", "")
+        with patch.object(app_module, "started_in_background", return_value=False):
+            app.hide_window()
         self.assertTrue(app.connection.stopped)
 
 

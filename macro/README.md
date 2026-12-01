@@ -34,14 +34,13 @@ own and does not modify S2P.
 
 ## Running in the background
 
-- The X button does not quit: the window goes to the notification area, the
-  tool stays connected to S2P, and controller triggers keep working.
-- Click the notification area icon or choose **Show** to bring the window
-  back; right-click it and choose **Quit** to close the tool and disconnect.
+- The X button only closes the window: the tool stays connected to S2P, and
+  controller triggers keep working. Show it again by clicking its name in S2P's notification area menu or choosing **Open** in S2P's Extensions window.
+- To quit the tool, disable or remove it in S2P's Extensions window (S2P-XInput-Lite v0.8.4 or later), or close S2P.
 - Only one copy runs at a time. While it runs in the background, launching the
   EXE again or choosing **Open** in S2P brings back the existing window.
 - Once the tool is enabled in S2P, S2P starts it in the background whenever
-  the connection starts (straight to the notification area, no window). The
+  the connection starts (in the background, no window). The
   notice is still shown on first use.
 - Closing S2P-XInput-Lite closes the tool too: playback stops and all of its
   input is released. Restarting only the S2P connection keeps it running.

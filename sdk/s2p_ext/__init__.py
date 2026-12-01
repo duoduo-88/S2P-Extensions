@@ -3,7 +3,8 @@
 Only the standard library is used.  Protocol: S2P-XInput-Lite
 ``docs/extensions-ipc.md`` (protocol v1).
 
-``tray`` and ``single_instance`` are shared Windows helpers for tools.
+``single_instance`` is a shared Windows helper for tools: one copy per
+user, "Open" in S2P shows the window, and S2P can ask the tool to quit.
 """
 
 from .client import (

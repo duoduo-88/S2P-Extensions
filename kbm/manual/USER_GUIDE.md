@@ -54,8 +54,9 @@ trigger button to **None** in S2P and the game never sees it. Untick
 
 ## 4. Background and closing
 
-- The X button hides the window to the notification area; triggers keep
-  working. Right-click the icon and choose **Exit** to quit.
+- The X button only closes the window; controller triggers keep working.
+  Show it again by clicking its name in S2P's notification area menu or choosing **Open** in S2P's Extensions window.
+- To quit the tool, disable or remove it in S2P's Extensions window (S2P-XInput-Lite v0.8.4 or later), or close S2P.
 - When the tool stops, closes or crashes, S2P releases every key it holds;
   S2P also releases them if the tool goes silent for 1 s.
 - S2P-Joystick-Macro and S2P-Sim-Hardware can run at the same time.

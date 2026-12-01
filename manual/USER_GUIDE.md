@@ -172,12 +172,18 @@ gyro and button mapping keep working as before.
 
 - **Starting with S2P**: when the S2P connection starts, or when you enable a
   tool, S2P starts every enabled tool in the background. No window appears;
-  the tool connects by itself and waits in the notification area.
+  the tool connects by itself and keeps running in the background. The tools
+  have no icon of their own in the notification area: S2P's notification area
+  menu lists them.
 - **Showing a tool**: select it in the Extensions window and choose **Open**,
   or click its name in S2P's notification area menu. If the tool is already
   running, its existing window comes forward; no second copy starts.
-- **Closing a tool**: closing the tool's window with X usually only hides it
-  to the notification area. Use the tool's own notification area menu to quit.
+- **Closing the window**: X closes only the window. The tool keeps running, so
+  macros, controller triggers and hardware output keep working; show it again
+  as above. A tool that S2P did not start and that is not connected to S2P
+  quits instead, since S2P could not show it again.
+- **Quitting a tool**: disable or remove it in S2P's Extensions window
+  (S2P-XInput-Lite v0.8.4 or later); S2P asks it to quit.
 - **Closing S2P**: closing S2P-XInput-Lite closes its tools too. Restarting
   only the S2P connection keeps them running.
 
