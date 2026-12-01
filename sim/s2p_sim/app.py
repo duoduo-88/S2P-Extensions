@@ -232,11 +232,18 @@ class SimApp:
         ttk.Label(body, text=tr("按鍵映射")).grid(
             row=4, column=0, columnspan=3, sticky="w", pady=(10, 4))
         columns = ("button", "type", "target", "output")
-        tree = ttk.Treeview(body, columns=columns, show="headings", height=8, selectmode="none")
+        listing = ttk.Frame(body)
+        listing.grid(row=5, column=0, columnspan=3, sticky="nsew")
+        listing.columnconfigure(0, weight=1)
+        listing.rowconfigure(0, weight=1)
+        tree = ttk.Treeview(listing, columns=columns, show="headings", height=8, selectmode="none")
         for column, title, width in zip(columns, ("按鍵", "類型", "目標", "輸出"), (90, 80, 180, 110)):
             tree.heading(column, text=tr(title))
             tree.column(column, width=self._px(width), stretch=column == "target")
-        tree.grid(row=5, column=0, columnspan=3, sticky="nsew")
+        tree.grid(row=0, column=0, sticky="nsew")
+        scroll = ttk.Scrollbar(listing, orient="vertical", command=tree.yview)
+        scroll.grid(row=0, column=1, sticky="ns")
+        tree.configure(yscrollcommand=scroll.set)
         self.tree = tree
         self.mapping_note = line(6, 0, columnspan=3)
         self.mapping_note.grid_configure(pady=(6, 0))
