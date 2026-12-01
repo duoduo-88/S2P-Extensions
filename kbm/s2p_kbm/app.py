@@ -888,7 +888,10 @@ class KbmApp:
                 "視窗已關閉，S2P-KBM-Macro 仍在背景執行，手把觸發仍然有效。\n"
                 "要再開啟，請在 S2P 系統匣選單點工具名稱，或在擴充工具視窗按「開啟」；在擴充工具停用它就會結束。"
             ))
-        self.root.withdraw()
+        try:
+            self.root.withdraw()
+        except tk.TclError:
+            return  # S2P asked the tool to quit while the hint was open
         self._hidden = True
 
     def _recallable(self):
