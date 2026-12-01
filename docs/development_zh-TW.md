@@ -39,6 +39,7 @@ connection.stop()             # 送出 bye；S2P 清除此工具輸入
 | 錯誤 | S2P 回覆 `error` 後會中斷連線；`AutoConnection` 會自動重試 |
 | 背景啟動 | S2P 自動啟動已啟用工具時設 `S2P_EXTENSION_BACKGROUND=1`，工具應不跳出視窗 |
 | 單一執行個體 | 「開啟」會再次啟動工具；工具應叫回原本的視窗而不是開第二份。新啟動的那份由 S2P 啟動，可以切換前景視窗，原本在執行的那份不行，所以新的那份要先以原本那份的程序 ID 呼叫 `AllowSetForegroundWindow`（由原本那份公布，例如放在具名共享記憶體），再通知原本那份，然後結束。原本那份即使最小化或隱藏，也要還原視窗、移到最前面並取得焦點。請使用共用的 `s2p_ext.single_instance.SingleInstance`（參考 `MacroApp.show_window`） |
+| 說明 | 設定旁的「?」請用 `s2p_ext.help_tip.HelpTip(parent, text)`，再擺放它的 `label`。滑鼠移上去時顯示說明，換行規則與 S2P 本身相同，中文標點與帶單位的數字不會被拆開 |
 | 關閉 | 不要加系統匣圖示：S2P 的系統匣選單會列出所有啟用的工具。X 只關閉視窗、工具繼續執行；但 S2P 無法再叫出它時（不是 S2P 啟動、也沒連上 S2P），X 直接結束。請把 `on_quit` 傳給 `SingleInstance`：使用者停用或移除工具時，S2P-XInput-Lite 0.8.4 起會設定 `quit_event_name()` 對應的事件，工具隨即結束 |
 | 更新檢查（必要） | 在 EXE 旁附上 `<EXE 名稱>.s2p.json`，寫明工具的 `name`、`version` 與 HTTPS 的 `update_url`，S2P 的 **檢查更新** 才能找到新版本。格式見 [工具清單檔與更新](https://github.com/duoduo-88/S2P-XInput-Lite/blob/v0.8.2/docs/extensions-ipc_zh-TW.md#工具清單檔與更新)。 |
 | 跟著 S2P 關閉 | `welcome` 帶有 `host_pid`（S2P 視窗程序）。給 `AutoConnection` 傳 `on_host_exit`（內部使用 `ProcessExitWatcher`），觸發時結束工具；只重新啟動連線不會觸發 |

@@ -42,7 +42,8 @@ The tool does not create a virtual controller and does not modify S2P.
    buttons, and how long they stay held), or choose **Record** and use the
    real keyboard and mouse; press **Esc** or **Stop** to finish. Recording only
    observes and never blocks input; clicks on the tool's own window and keys
-   S2P cannot send are skipped.
+   S2P cannot send are skipped. Steps too short for the **Game input rate**
+   under the step table turn orange; see its **?**.
 3. **Set Trigger...** picks the controller buttons and the mode:
    - **Press**: plays once; pressing again while it plays stops it.
    - **Hold**: repeats while the buttons are held, pausing **Repeat gap ms**
