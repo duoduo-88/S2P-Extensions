@@ -51,8 +51,9 @@ EN = {
     "媒體鍵與音量鍵沒有 USB 鍵盤代碼，仍由 S2P 軟體模擬。": (
         "Media and volume keys have no USB keyboard code, so S2P still injects them."
     ),
-    "ESP32 逾時自動放開按鍵：{count} 次（正常應為 0）": (
-        "Keys the ESP32 released after a timeout: {count} (normally 0)"
+    "ESP32 逾時自動放開按鍵：{count} 次（偶爾幾次無妨，玩遊戲時持續增加才需留意）": (
+        "Keys the ESP32 released after a timeout: {count} (an occasional one is "
+        "harmless; look into it only if it keeps rising while you play)"
     ),
     "確定": "OK",
     "取消": "Cancel",

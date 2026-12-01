@@ -297,7 +297,7 @@ class SimApp:
         self.output_label.configure(text=tr(line).format(reason=tr(reason)) if reason else tr(line))
         diagnostic = ""
         if status and status.get("firmware_supported"):
-            diagnostic = tr("ESP32 逾時自動放開按鍵：{count} 次（正常應為 0）").format(
+            diagnostic = tr("ESP32 逾時自動放開按鍵：{count} 次（偶爾幾次無妨，玩遊戲時持續增加才需留意）").format(
                 count=int(status.get("timeout_releases", 0)))
         self.diagnostic_label.configure(text=diagnostic)
 

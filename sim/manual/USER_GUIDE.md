@@ -52,9 +52,11 @@ mode uses are listed (no diagonals in 4-way mode).
 | **Injected** | Media and volume keys: no USB keyboard code, so S2P injects them |
 | **Partly injected** | A combination that includes a media or volume key |
 
-The grey line below the output shows how many times the ESP32 released keys
-because S2P went silent. It should stay at 0; if it grows while you hold keys,
-report it.
+The grey line below the output shows how many times, since the ESP32 was
+plugged in, it released held keys itself because S2P sent no update for 0.5 s.
+An occasional count is harmless: a short PC stall, a settings change or a
+restarted connection can cause one. If it keeps rising while you play, held
+keys are being let go early; report it.
 
 ## 4. Background and closing
 
