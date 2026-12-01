@@ -17,7 +17,11 @@ real keyboard.
    select **Allow**, or tick both under **Permissions**.
 4. Choose **Open**. The first launch shows a notice; choose **I understand**.
 
+![The notice shown on the first launch](assets/notice.png)
+
 ## 2. Make a macro
+
+![S2P-KBM-Macro with a macro selected; its 20 ms clicks are shown in orange](assets/main.png)
 
 1. Under **Macros**, choose **New** and give it a name. **Import...** and **Export...**
    share macros as JSON files.
@@ -30,6 +34,10 @@ real keyboard.
      change of held keys becomes a step with its real timing. Press **Esc** or
      choose **Stop** to finish; the recording replaces the macro's steps.
 3. **Play** plays the selected macro once to check it.
+
+![The step editor](assets/edit-step.png)
+
+![Recording: each change of held keys becomes a step](assets/recording.png)
 
 Keys S2P can send: `A`-`Z`, `0`-`9`, `F1`-`F12`, `CTRL`, `SHIFT`, `ALT`, `WIN`,
 `ENTER`, `ESC`, `SPACE`, `TAB`, `BACKSPACE`, `DELETE`, `INSERT`, `HOME`, `END`,
@@ -65,6 +73,8 @@ count how often the game reacts. About 6 reactions means 30 Hz, about 12 means
 ## 3. Trigger it from the controller
 
 **Set Trigger...** picks the buttons to hold together and the mode:
+
+![Choosing the trigger buttons and mode](assets/trigger.png)
 
 | Mode | Behaviour |
 |---|---|

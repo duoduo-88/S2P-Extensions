@@ -34,7 +34,11 @@ injected output.
    no other permission.
 4. Choose **Open**. The first launch shows a notice; choose **I understand**.
 
+![The notice shown on the first launch](assets/notice.png)
+
 ## 3. Use the hardware output
+
+![S2P-Sim-Hardware sending S2P's keyboard and mouse mappings through the ESP32](assets/main.png)
 
 With **Use hardware keyboard/mouse output** checked (the default), the output
 line shows **Active: mapped keys leave the ESP32's USB keyboard and mouse**.
