@@ -32,8 +32,9 @@ controller and does not change S2P's mappings.
 
 1. Put `S2P-Sim-Hardware.exe` in any folder; `settings.json` is kept next to it.
 2. In S2P-XInput-Lite, open **Extensions**, choose **Add Tool...** and select
-   the EXE. Under **Permissions**, check **Allow hardware keyboard/mouse
-   output** (off by default). The tool needs no other permission.
+   the EXE. When the tool connects, S2P asks for **Allow hardware
+   keyboard/mouse output**; select **Allow** (or tick it under
+   **Permissions**). The tool needs no other permission.
 3. Open the tool. With **Use hardware keyboard/mouse output** checked
    (default), the output line shows **Active**. That is all.
 

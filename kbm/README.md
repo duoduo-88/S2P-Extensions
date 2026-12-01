@@ -29,8 +29,9 @@ The tool does not create a virtual controller and does not modify S2P.
 1. Put `S2P-KBM-Macro.exe` in any folder. Macros and settings are kept next to
    it in `kbm_macros\` and `settings.json`.
 2. In S2P-XInput-Lite, open **Extensions**, choose **Add Tool...** and select
-   the EXE. Under **Permissions**, check **Allow keyboard/mouse input** and
-   **Allow reading controller state** (both off by default).
+   the EXE. When the tool connects, S2P asks for **Allow keyboard/mouse input**
+   and **Allow reading controller state**; select **Allow** (or tick both under
+   **Permissions**).
 3. Open the tool. **Connection** shows **Connected to S2P** when it is ready.
 
 ## Make a macro

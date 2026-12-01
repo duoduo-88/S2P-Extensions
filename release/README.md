@@ -28,8 +28,9 @@ The user guides are online:
 2. In S2P-XInput-Lite, open **Extensions**, select **Add Tool...**, and choose
    the tool's EXE; it is enabled in the list right away. Up to 4 tools can be
    enabled at the same time.
-3. Grant the permissions the tool needs under **Permissions**, then choose
-   **Open**.
+3. When the tool connects, S2P (v0.8.4 or later) asks for the permissions it
+   needs; select **Allow**. You can also tick them under **Permissions**.
+   Then choose **Open**.
 4. Enabled tools start in the background when the S2P connection starts, and
    they close together with S2P.
 5. Keep each tool's `.s2p.json` file next to its EXE. S2P's **Check for

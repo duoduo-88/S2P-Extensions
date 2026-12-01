@@ -9,6 +9,8 @@ troubleshooting. Each tool has its own guide for using the tool itself.
 | Tool | Guide |
 |---|---|
 | S2P-Joystick-Macro: record, play back and edit controller input | [S2P-Joystick-Macro User Guide](../macro/manual/USER_GUIDE.md) |
+| S2P-Sim-Hardware: send S2P's keyboard/mouse mappings through the ESP32's USB keyboard and mouse | [S2P-Sim-Hardware User Guide](../sim/manual/USER_GUIDE.md) |
+| S2P-KBM-Macro: controller buttons play keyboard/mouse macros | [S2P-KBM-Macro User Guide](../kbm/manual/USER_GUIDE.md) |
 
 ## Contents
 
@@ -26,7 +28,10 @@ troubleshooting. Each tool has its own guide for using the tool itself.
 - Windows 10 or 11.
 - [S2P-XInput-Lite](https://github.com/duoduo-88/S2P-XInput-Lite) **v0.8.2 or
   later**. Tools connect through its **Extensions** window, which earlier
-  versions do not have.
+  versions do not have. S2P-Sim-Hardware and S2P-KBM-Macro need **v0.8.4 or
+  later**, which adds their permissions and asks for permissions by itself
+  (see 2.2).
+- S2P-Sim-Hardware also needs the ESP32 Bridge with S2P-FW 1.0.10 or later.
 
 ### 1.2 Installation
 
@@ -37,10 +42,13 @@ troubleshooting. Each tool has its own guide for using the tool itself.
 ```text
 S2P-Extensions\
 ├─ README.md, README_zh-TW.md
-└─ S2P-Joystick-Macro\
-   ├─ S2P-Joystick-Macro.exe
-   ├─ S2P-Joystick-Macro.s2p.json   version and update address for S2P
-   └─ README.md, README_zh-TW.md
+├─ LICENSE
+├─ S2P-Joystick-Macro\
+│  ├─ S2P-Joystick-Macro.exe
+│  ├─ S2P-Joystick-Macro.s2p.json   version and update address for S2P
+│  └─ README.md, README_zh-TW.md
+├─ S2P-Sim-Hardware\              same layout
+└─ S2P-KBM-Macro\                 same layout
 ```
 
 The user guides are not in the ZIP; the READMEs link to them online.
@@ -53,12 +61,13 @@ to check the tool for updates (see 2.5).
 
 To upgrade, close the tools, then replace the old EXE and `.s2p.json` files
 with the new ones.
-Keep the existing data files in each tool folder (for S2P-Joystick-Macro:
-`macros\` and `settings.json`).
+Keep the existing data files in each tool folder (S2P-Joystick-Macro:
+`macros\` and `settings.json`; S2P-Sim-Hardware: `settings.json`;
+S2P-KBM-Macro: `kbm_macros\` and `settings.json`).
 
 ## 2. Connecting tools in S2P
 
-![The Extensions window in S2P-XInput-Lite with a connected tool that has an update](assets/s2p-extensions.png)
+![The Extensions window in S2P-XInput-Lite with three connected tools](assets/s2p-extensions.png)
 
 ### 2.1 Add and enable a tool
 
@@ -67,7 +76,8 @@ Keep the existing data files in each tool folder (for S2P-Joystick-Macro:
    `S2P-Joystick-Macro\S2P-Joystick-Macro.exe`. A new tool is enabled in the
    list right away. You can add several tools; up to 4 can be enabled at the
    same time.
-3. Select the tool in the list and set its **Permissions** (see 2.2).
+3. When the tool connects, S2P asks for the permissions it needs (see 2.2).
+   Select **Allow**.
 4. Select **Open** to show the tool's window.
 
 Use **Enable/Disable** to turn a tool off without removing it, and **Remove**
@@ -76,13 +86,30 @@ may connect.
 
 ### 2.2 Permissions
 
-| Permission | Default | What it allows |
-|---|---|---|
-| **Allow input** | On | The tool may send button, trigger and stick states to S2P. |
-| **Allow reading controller state** | Off | The tool may read S2P's controller output, for example to record it or to watch for a trigger combination. |
+| Permission | Default | What it allows | Used by |
+|---|---|---|---|
+| **Allow input** | On | The tool may send button, trigger and stick states to S2P. | S2P-Joystick-Macro |
+| **Allow reading controller state** | Off | The tool may read S2P's controller output, for example to record it or to watch for a trigger combination. | S2P-Joystick-Macro, S2P-KBM-Macro |
+| **Allow hardware keyboard/mouse output** | Off | The tool may switch S2P's keyboard and mouse mappings to the ESP32's USB keyboard and mouse. | S2P-Sim-Hardware |
+| **Allow keyboard/mouse input** | Off | The tool may press keyboard keys and mouse buttons through S2P, in whatever window is active. | S2P-KBM-Macro |
+
+**Being asked.** In S2P-XInput-Lite v0.8.4 or later, when a tool connects and
+asks for a permission you have not decided on, S2P shows an **Extension
+Permission Request** window. Each permission the tool asks for is ticked;
+untick any you do not want and select **Allow**, or select **Don't Allow**.
+S2P remembers the answer and the tool reconnects with it. If you close the
+window without answering, S2P asks again the next time it starts. The window
+appears only while S2P's main window is shown.
+
+![S2P asking whether S2P-KBM-Macro may read controller state and press keys](assets/s2p-permission-prompt.png)
+
+**Changing it later.** Select the tool in the Extensions window and tick or
+untick it under **Permissions**. An unticked permission counts as **Don't
+Allow**, so S2P does not ask about it again. After a change the tool
+reconnects by itself. In S2P-XInput-Lite v0.8.2 and v0.8.3, which do not ask,
+tick the permissions here yourself.
 
 Grant only what the tool needs; each tool's guide lists its requirements.
-After a permission change the tool reconnects by itself.
 
 ### 2.3 Conflict check
 
@@ -158,10 +185,11 @@ gyro and button mapping keep working as before.
 
 | Problem | What to do |
 |---|---|
-| The tool says **Waiting for S2P-XInput-Lite…** | Make sure S2P-XInput-Lite v0.8.2 or later is running, its connection is started, and the tool is enabled in the Extensions list. |
+| The tool says **Waiting for S2P-XInput-Lite…** | Make sure S2P-XInput-Lite v0.8.2 or later (v0.8.4 for S2P-Sim-Hardware and S2P-KBM-Macro) is running, its connection is started, and the tool is enabled in the Extensions list. |
+| S2P never asked for permissions | The window appears only while S2P's main window is shown, and only for permissions you have not answered. Tick them in the Extensions window instead. |
 | **unauthorized** | Add this exact EXE in S2P's Extensions window. A copy in another folder counts as a different tool. |
 | **another extension tool controls the same stick** | Another enabled tool claimed that stick. Disable one of them or let one tool control the stick. |
-| **S2P granted no permission** | Check at least one permission for the tool in S2P. |
+| **S2P granted no permission** | Allow the permissions the tool asks for, or tick them for the tool in S2P's Extensions window. |
 | **disconnected manually in S2P** | Select the tool in S2P and choose **Open**. |
 | **another copy of this tool is running** | Close the other copy, or use the one that is already running. |
 | **incompatible protocol version** | Update S2P-XInput-Lite and the tool to matching releases. |

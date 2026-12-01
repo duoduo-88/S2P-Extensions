@@ -8,6 +8,8 @@
 | 工具 | 手冊 |
 |---|---|
 | S2P-Joystick-Macro：錄製、播放、編輯手把操作 | [S2P-Joystick-Macro 使用手冊](../macro/manual/USER_GUIDE_zh-TW.md) |
+| S2P-Sim-Hardware：把 S2P 的鍵盤／滑鼠映射改由 ESP32 的 USB 鍵盤與滑鼠送出 | [S2P-Sim-Hardware 使用手冊](../sim/manual/USER_GUIDE_zh-TW.md) |
+| S2P-KBM-Macro：用手把按鍵播放鍵盤／滑鼠巨集 | [S2P-KBM-Macro 使用手冊](../kbm/manual/USER_GUIDE_zh-TW.md) |
 
 截圖為英文介面，括號內附上中文介面的名稱。
 
@@ -26,7 +28,9 @@
 
 - Windows 10 或 11。
 - [S2P-XInput-Lite](https://github.com/duoduo-88/S2P-XInput-Lite) **v0.8.2 以上**。工具透過它的
-  **Extensions**（擴充工具）視窗連線，舊版沒有這個功能。
+  **Extensions**（擴充工具）視窗連線，舊版沒有這個功能。S2P-Sim-Hardware 與 S2P-KBM-Macro 需要
+  **v0.8.4 以上**，這一版加入了它們需要的權限，也會自動詢問權限（見 2.2）。
+- S2P-Sim-Hardware 另外需要 ESP32 橋接，以及 S2P-FW 1.0.10 以上的韌體。
 
 ### 1.2 安裝
 
@@ -36,10 +40,13 @@
 ```text
 S2P-Extensions\
 ├─ README.md、README_zh-TW.md
-└─ S2P-Joystick-Macro\
-   ├─ S2P-Joystick-Macro.exe
-   ├─ S2P-Joystick-Macro.s2p.json   給 S2P 讀取的版本與更新網址
-   └─ README.md、README_zh-TW.md
+├─ LICENSE
+├─ S2P-Joystick-Macro\
+│  ├─ S2P-Joystick-Macro.exe
+│  ├─ S2P-Joystick-Macro.s2p.json   給 S2P 讀取的版本與更新網址
+│  └─ README.md、README_zh-TW.md
+├─ S2P-Sim-Hardware\              結構相同
+└─ S2P-KBM-Macro\                 結構相同
 ```
 
 使用手冊不在 ZIP 內，README 裡有線上手冊的連結。
@@ -50,18 +57,18 @@ S2P-Extensions\
 請讓每個 `.s2p.json` 檔和同名的 EXE 放在一起，S2P 會讀取它來檢查工具更新（見 2.5）。
 
 升級時先關閉工具，再用新版 EXE 與 `.s2p.json` 取代舊檔。請保留各工具資料夾內原有的資料檔（S2P-Joystick-Macro 是
-`macros\` 與 `settings.json`）。
+`macros\` 與 `settings.json`；S2P-Sim-Hardware 是 `settings.json`；S2P-KBM-Macro 是 `kbm_macros\` 與 `settings.json`）。
 
 ## 2. 在 S2P 連接工具
 
-![S2P-XInput-Lite 的擴充工具視窗，清單中有一個已連接且有更新的工具](assets/s2p-extensions.png)
+![S2P-XInput-Lite 的擴充工具視窗，清單中有三個已連接的工具](assets/s2p-extensions.png)
 
 ### 2.1 新增並啟用工具
 
 1. 在 S2P-XInput-Lite 主視窗底部按 **Extensions**（擴充工具）。
 2. 按 **Add Tool...**（新增工具）選擇工具 EXE，例如 `S2P-Joystick-Macro\S2P-Joystick-Macro.exe`，
    加入後即在清單中啟用。可以加入多個工具，最多同時啟用 4 個。
-3. 在清單選取工具，設定 **Permissions**（權限，見 2.2）。
+3. 工具連線後，S2P 會詢問它需要的權限（見 2.2），按 **Allow**（允許）。
 4. 按 **Open**（開啟）顯示工具視窗。
 
 **Enable/Disable**（啟用／停用）可暫時停用工具而不移除，**Remove**（移除）會把它移出清單。
@@ -69,12 +76,24 @@ S2P-Extensions\
 
 ### 2.2 權限
 
-| 權限 | 預設 | 允許的動作 |
-|---|---|---|
-| **Allow input**（允許提交輸入） | 開啟 | 工具可以把按鍵、扳機與搖桿狀態交給 S2P。 |
-| **Allow reading controller state**（允許讀取控制器狀態） | 關閉 | 工具可以讀取 S2P 的控制器輸出，例如用來錄製或偵測觸發組合鍵。 |
+| 權限 | 預設 | 允許的動作 | 使用的工具 |
+|---|---|---|---|
+| **Allow input**（允許提交輸入） | 開啟 | 工具可以把按鍵、扳機與搖桿狀態交給 S2P。 | S2P-Joystick-Macro |
+| **Allow reading controller state**（允許讀取控制器狀態） | 關閉 | 工具可以讀取 S2P 的控制器輸出，例如用來錄製或偵測觸發組合鍵。 | S2P-Joystick-Macro、S2P-KBM-Macro |
+| **Allow hardware keyboard/mouse output**（允許實體鍵鼠輸出） | 關閉 | 工具可以把 S2P 的鍵盤與滑鼠映射改由 ESP32 的 USB 鍵盤與滑鼠送出。 | S2P-Sim-Hardware |
+| **Allow keyboard/mouse input**（允許送出鍵盤／滑鼠） | 關閉 | 工具可以透過 S2P，在目前使用中的視窗按下鍵盤按鍵與滑鼠按鍵。 | S2P-KBM-Macro |
 
-只給工具需要的權限，各工具手冊會列出它需要哪些權限。權限變更後工具會自動重新連線。
+**自動詢問**：S2P-XInput-Lite v0.8.4 以上，工具連線時若要求你還沒決定過的權限，S2P 會跳出
+**Extension Permission Request**（擴充工具要求權限）視窗。要求的權限預設全部勾選，取消不想給的再按
+**Allow**（允許），或直接按 **Don't Allow**（不允許）。S2P 會記住你的選擇，工具依此自動重新連線。
+沒有回答就關閉視窗的話，下次啟動 S2P 會再問。詢問視窗只在 S2P 主視窗顯示時出現。
+
+![S2P 詢問 S2P-KBM-Macro 是否可以讀取控制器狀態並送出按鍵](assets/s2p-permission-prompt.png)
+
+**之後修改**：在擴充工具視窗選取工具，在 **Permissions**（權限）勾選或取消。取消勾選等同「不允許」，
+S2P 不會再詢問那一項。變更後工具會自動重新連線。S2P-XInput-Lite v0.8.2 與 v0.8.3 不會詢問，請直接在這裡勾選。
+
+只給工具需要的權限，各工具手冊會列出它需要哪些權限。
 
 ### 2.3 衝突檢查
 
@@ -137,7 +156,8 @@ S2P 仍是唯一的虛擬 Xbox 手把，工具的輸入會併入 S2P 原本就�
 | 工具顯示 **等待 S2P-XInput-Lite…** | 確認 S2P-XInput-Lite v0.8.2 以上正在執行、已開始連線，且工具在擴充工具清單中為啟用。 |
 | **未授權** | 在 S2P 的擴充工具視窗加入這個 EXE。放在其他資料夾的複本會被視為不同工具。 |
 | **與其他擴充工具搶同一支搖桿** | 另一個已啟用的工具佔用了這支搖桿。停用其中一個，或只讓一個工具控制搖桿。 |
-| **S2P 未給予任何權限** | 在 S2P 為這個工具至少勾選一項權限。 |
+| **S2P 未給予任何權限** | 允許工具要求的權限，或在 S2P 擴充工具視窗為這個工具勾選。 |
+| S2P 沒有詢問權限 | 詢問視窗只在 S2P 主視窗顯示時出現，而且只問還沒回答過的權限。請直接在擴充工具視窗勾選。 |
 | **已在 S2P 中手動中斷** | 在 S2P 選取這個工具，按 **Open**（開啟）。 |
 | **此工具已有另一份在執行** | 關閉另一份，或直接使用已在執行的那一份。 |
 | **協定版本不相容** | 把 S2P-XInput-Lite 與工具更新到相容的版本。 |

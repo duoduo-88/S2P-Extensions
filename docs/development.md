@@ -34,7 +34,7 @@ connection.stop()             # sends bye; S2P clears this tool's input
 | Topic | Rule |
 |---|---|
 | Identification | The user must add the tool's EXE to S2P's Extensions list. A tool started by S2P is identified by a one-time token in an environment variable. |
-| Permissions | `input` submits input (allowed by default in S2P); `read` reads controller state (off by default in S2P). |
+| Permissions | `input` submits input (allowed by default in S2P); `read` reads controller state; `hardware_output` switches S2P's keyboard/mouse output to the ESP32 (S2P 0.8.4+); `desktop_input` presses keys and mouse buttons through S2P (S2P 0.8.4+). All but `input` are off by default. S2P 0.8.4+ asks the user once about each declared permission they have not decided on, so declare only what the tool needs. |
 | Sticks | Declare the sticks you need exclusively in hello's `sticks`. If another tool already claims one, the connection is refused (`conflict`). |
 | Heartbeat | While holding input, send a message at least every 1000 ms, or S2P clears the input (the connection stays). |
 | Merging | Buttons are ORed, triggers take the larger value, and the physical stick has priority. |

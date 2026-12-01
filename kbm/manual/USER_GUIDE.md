@@ -12,8 +12,9 @@ real keyboard.
 1. In S2P-XInput-Lite 0.8.4 or later, open **Extensions** and choose
    **Add Tool...**.
 2. Select `S2P-KBM-Macro.exe`. It is enabled in the list right away.
-3. Under **Permissions**, check **Allow keyboard/mouse input** (to play) and
-   **Allow reading controller state** (for controller triggers).
+3. When the tool connects, S2P asks for **Allow keyboard/mouse input** (to
+   play) and **Allow reading controller state** (for controller triggers);
+   select **Allow**, or tick both under **Permissions**.
 4. Choose **Open**. The first launch shows a notice; choose **I understand**.
 
 ## 2. Make a macro

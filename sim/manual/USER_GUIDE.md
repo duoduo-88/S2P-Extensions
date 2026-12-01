@@ -29,8 +29,9 @@ injected output.
 
 1. In S2P-XInput-Lite, open **Extensions** and choose **Add Tool...**.
 2. Select `S2P-Sim-Hardware.exe`. It is enabled in the list right away.
-3. Under **Permissions**, check **Allow hardware keyboard/mouse output**.
-   This permission is off by default; the tool needs no other permission.
+3. When the tool connects, S2P asks for **Allow hardware keyboard/mouse
+   output**; select **Allow**, or tick it under **Permissions**. The tool needs
+   no other permission.
 4. Choose **Open**. The first launch shows a notice; choose **I understand**.
 
 ## 3. Use the hardware output
