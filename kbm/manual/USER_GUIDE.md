@@ -38,6 +38,30 @@ skips other keys (for example punctuation and the number pad) and says how
 many were skipped. Recording only observes input; clicks on the tool's own
 window and keys sent by software are not recorded.
 
+### Game input rate
+
+Most games read the keyboard and mouse as key events, so even very short
+presses arrive. Some games instead check which keys are down once per frame,
+and hardware keyboard/mouse output (S2P-Sim-Hardware) also sends key state at
+intervals; both can miss a press or a pause shorter than one read.
+
+Choose the game's rate in **Game input rate** under the step table; the **?**
+next to it explains it. Steps shorter than its limit are shown in orange, with
+a count next to the setting, and a too short **Repeat gap ms** is flagged the
+same way (its label turns orange). The step editor shows the limit too. This
+only warns; playback is unchanged.
+
+| Game input rate | Steps shown in orange |
+|---|---|
+| 30 Hz | under 66 ms |
+| 60 Hz (default) | under 33 ms |
+| 144 Hz or more | under 16 ms |
+
+If you are not sure, keep 60 Hz, or test the game: make a macro of a 10 ms key
+press followed by at least 100 ms with nothing pressed, repeated 20 times, and
+count how often the game reacts. About 6 reactions means 30 Hz, about 12 means
+60 Hz; if all 20 react, choose 144 Hz or more.
+
 ## 3. Trigger it from the controller
 
 **Set Trigger...** picks the buttons to hold together and the mode:
@@ -69,3 +93,4 @@ trigger button to **None** in S2P and the game never sees it. Untick
 | Connected to S2P (not allowed: ...) | The listed permission is still off; tick it in S2P |
 | Not connected to S2P, or "keyboard/mouse input" is not allowed | Open S2P and allow the permission |
 | ... key(s) S2P cannot send were skipped | Those keys are not in the list above; edit the step by hand |
+| The game misses short presses | Lengthen the orange steps and check **Game input rate** (see 2). |

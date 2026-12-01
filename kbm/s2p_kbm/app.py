@@ -10,6 +10,7 @@ from pathlib import Path
 from tkinter import filedialog, ttk
 
 from s2p_ext import AutoConnection, ExtensionClient
+from s2p_ext.help_tip import HelpTip
 from s2p_ext.single_instance import SingleInstance
 from s2p_ext.window import (
     bring_to_front,
@@ -23,7 +24,7 @@ from .engine import KeyboardMouseRecorder, MacroPlayer, TriggerMonitor
 from .i18n import NOTICE, Translator
 from .keys import MOUSE_ORDER, SWITCH_BUTTON_ORDER, format_keys, parse_keys
 from .model import MAX_STEP_MS, MIN_STEP_MS, Macro, MacroFormatError, MacroLibrary, Step
-from .settings import AppSettings, data_directory
+from .settings import GAME_INPUT_RATES, AppSettings, data_directory
 
 APP_NAME = "S2P-KBM-Macro"  # product name; never translated
 APP_TITLE = f"{APP_NAME} v{__version__}"
@@ -40,6 +41,19 @@ REJECT_REASON = {
     "unsupported_protocol": "協定版本不相容",
 }
 MOUSE_LABEL = {"LEFT": "左鍵", "RIGHT": "右鍵", "MIDDLE": "中鍵"}
+# Steps shorter than the selected game input rate's GAME_INPUT_RATES value may
+# be missed by some games; they are shown in this color (as in S2P-Joystick-Macro).
+SHORT_STEP_COLOR = "#B45309"
+GAME_INPUT_HELP = (
+    "遊戲每秒讀取輸入幾次，不一定等於畫面 FPS。\n\n"
+    "大多數遊戲以按鍵事件讀取鍵盤與滑鼠，很短的按鍵也收得到。但逐格讀取按鍵狀態的遊戲，"
+    "或使用實體鍵鼠輸出（S2P-Sim-Hardware）時，短於一次讀取間隔的按鍵或停頓可能被漏掉。\n\n"
+    "短於下列長度的步驟會以橘色標示：{limits}。\n\n"
+    "不確定時選 60 Hz，或用巨集實測：\n"
+    "1. 做一個 10 ms 按鍵、接著 100 ms 以上不按鍵的巨集，重複 20 次；停頓要比該動作的冷卻時間長。\n"
+    "2. 數遊戲做出反應的次數，例如角色跳了幾下、開了幾槍。\n"
+    "3. 約 6 次有反應是 30 Hz，約 12 次是 60 Hz；20 次都有反應就選 144 Hz 以上。"
+)
 COLORS = {"connected": "#138A36", "connecting": "#D97A00", "rejected": "#C62828"}
 
 
@@ -213,7 +227,9 @@ class KbmApp:
         steps.columnconfigure(0, weight=1)
         steps.rowconfigure(0, weight=1)
         columns = ("index", "keys", "mouse", "hold")
-        tree = ttk.Treeview(steps, columns=columns, show="headings", selectmode="extended", height=12)
+        # 11 rows asked for: with the game input rate row the window keeps its
+        # fixed size; the list still fills the space it gets.
+        tree = ttk.Treeview(steps, columns=columns, show="headings", selectmode="extended", height=11)
         for column, title, width in zip(columns, ("#", "按鍵", "滑鼠", "持續 ms"), (30, 200, 90, 70)):
             tree.heading(column, text=tr(title))
             tree.column(column, width=self._px(width), stretch=column == "keys",
@@ -223,6 +239,7 @@ class KbmApp:
         scroll.grid(row=0, column=1, sticky="ns")
         tree.configure(yscrollcommand=scroll.set)
         tree.bind("<Double-1>", lambda _event: self.edit_step())
+        tree.tag_configure("short", foreground=SHORT_STEP_COLOR)
         self.tree = tree
         row = ttk.Frame(steps)
         row.grid(row=1, column=0, columnspan=2, sticky="ew", pady=(8, 0))
@@ -231,6 +248,21 @@ class KbmApp:
             ttk.Button(row, text=tr(label), command=command, width=6).pack(side="left", padx=(0, 4))
         self.total_label = ttk.Label(row, text="")
         self.total_label.pack(side="right")
+        rate_row = ttk.Frame(steps)
+        rate_row.grid(row=2, column=0, columnspan=2, sticky="ew", pady=(6, 0))
+        ttk.Label(rate_row, text=tr("遊戲讀取輸入")).pack(side="left")
+        self._rate_labels = {hz: self._rate_label(hz) for hz in GAME_INPUT_RATES}
+        self.game_input_var = tk.StringVar(value=self._rate_labels[self.settings.game_input_hz])
+        rate_box = ttk.Combobox(
+            rate_row, width=10, state="readonly", textvariable=self.game_input_var,
+            values=list(self._rate_labels.values()),
+        )
+        rate_box.pack(side="left", padx=(6, 4))
+        rate_box.bind("<<ComboboxSelected>>", lambda _event: self.set_game_input_rate())
+        self.rate_help = HelpTip(rate_row, tr(GAME_INPUT_HELP).format(limits=self._limits_text()))
+        self.rate_help.label.pack(side="left", padx=(0, 12))
+        self.short_label = ttk.Label(rate_row, text="", foreground=SHORT_STEP_COLOR)
+        self.short_label.pack(side="left")
 
         # -- right middle: record / play -------------------------------------
         controls = ttk.LabelFrame(body, text=tr("錄製與播放"), padding=8)
@@ -249,12 +281,15 @@ class KbmApp:
 
         row = ttk.Frame(controls)
         row.pack(fill="x", pady=(8, 0))
-        ttk.Label(row, text=tr("重複間隔 ms")).pack(side="left")
+        self.gap_label = ttk.Label(row, text=tr("重複間隔 ms"))
+        self.gap_label.pack(side="left")
         self.gap_var = tk.StringVar(value=str(self.settings.loop_gap_ms))
         gap = ttk.Spinbox(row, from_=0, to=5000, increment=10, width=5, textvariable=self.gap_var,
                           command=self._gap_changed)
         gap.pack(side="left", padx=(6, 0))
         gap.bind("<FocusOut>", lambda _event: self._gap_changed())
+        # Typing a value updates the short-step note at once; it is saved later.
+        self.gap_var.trace_add("write", lambda *_args: self._update_short_note())
         ttk.Label(row, text=tr("（按住重複時，兩次播放之間的停頓）"), foreground="#666666").pack(
             side="left", padx=(4, 0))
 
@@ -335,12 +370,17 @@ class KbmApp:
         self.tree.delete(*self.tree.get_children())
         if steps is None:
             steps = self.macro.steps if self.macro else []
+        # While recording, the last step is still growing: not short yet.
+        settled = len(steps) - 1 if self.recorder is not None else len(steps)
         for index, step in enumerate(steps):
+            short = index < settled and step.duration_ms < self.short_step_ms
             self.tree.insert("", "end", iid=str(index), values=(
                 index + 1, format_keys(step.keys) or "—",
                 " + ".join(self.tr(MOUSE_LABEL[name]) for name in step.mouse) or "—",
                 step.duration_ms,
-            ))
+            ), tags=("short",) if short else ())
+        self._short_steps = sum(step.duration_ms < self.short_step_ms for step in steps[:settled])
+        self._update_short_note()
         for index in select:
             if 0 <= index < len(steps):
                 self.tree.selection_add(str(index))
@@ -530,6 +570,10 @@ class KbmApp:
         duration = tk.StringVar(value=str(step.duration_ms))
         ttk.Spinbox(frame, from_=MIN_STEP_MS, to=MAX_STEP_MS, increment=10, width=10,
                     textvariable=duration).grid(row=3, column=1, sticky="w", padx=(8, 0), pady=(10, 0))
+        ttk.Label(frame, foreground="#666666", wraplength=self._px(360), justify="left",
+                  text=tr("遊戲每秒讀取輸入 {rate}：每個步驟建議至少 {ms} ms，太短時部分遊戲可能讀不到。").format(
+                      rate=self._rate_labels[self.settings.game_input_hz], ms=self.short_step_ms)).grid(
+            row=4, column=1, sticky="w", padx=(8, 0), pady=(2, 0))
         result = []
 
         def accept():
@@ -542,7 +586,7 @@ class KbmApp:
                 return
             dialog.destroy()
 
-        self._dialog_buttons(frame, 4, accept, dialog.destroy)
+        self._dialog_buttons(frame, 5, accept, dialog.destroy)
         dialog.bind("<Return>", lambda _event: accept())
         self._show_dialog(dialog, entry)
         return result[0] if result else None
@@ -613,6 +657,62 @@ class KbmApp:
         self.gap_var.set(str(value))
         self.settings.loop_gap_ms = value
         self._persist_settings()
+        self._update_short_note()
+
+    # -- game input rate ------------------------------------------------------------
+
+    @property
+    def short_step_ms(self):
+        """Shortest step a game that polls at the selected rate always sees."""
+        return GAME_INPUT_RATES[self.settings.game_input_hz]
+
+    def _gap_plays_short(self):
+        """The released gap between repeats is a step too (none when it is 0)."""
+        try:
+            gap = int(self.gap_var.get())
+        except (ValueError, tk.TclError):
+            gap = self.settings.loop_gap_ms
+        return 0 < gap < self.short_step_ms
+
+    def _rate_label(self, hz):
+        return self.tr("{hz} Hz 以上").format(hz=hz) if hz == max(GAME_INPUT_RATES) else f"{hz} Hz"
+
+    def _limits_text(self):
+        """Each GAME_INPUT_RATES limit as text ("66 ms at 30 Hz, ...")."""
+        separator = "、" if self.settings.language == "zh" else ", "
+        return separator.join(
+            self.tr("{rate} 為 {ms} ms").format(rate=self._rate_label(hz), ms=ms)
+            for hz, ms in GAME_INPUT_RATES.items()
+        )
+
+    def _update_short_note(self):
+        label = getattr(self, "short_label", None)
+        if label is None or getattr(self, "gap_var", None) is None:
+            return
+        short = getattr(self, "_short_steps", 0)
+        gap_short = self._gap_plays_short()
+        if short and gap_short:
+            text = self.tr("橘色 {short} 步與重複間隔：短於 {ms} ms")
+        elif short:
+            text = self.tr("橘色 {short} 步：短於 {ms} ms")
+        elif gap_short:
+            text = self.tr("重複間隔：短於 {ms} ms")
+        else:
+            text = ""
+        label.configure(text=text.format(short=short, ms=self.short_step_ms))
+        self.gap_label.configure(foreground=SHORT_STEP_COLOR if gap_short else "")
+
+    def set_game_input_rate(self, hz=None):
+        if hz is None:
+            labels = {label: rate for rate, label in self._rate_labels.items()}
+            hz = labels.get(self.game_input_var.get(), self.settings.game_input_hz)
+        self.settings.game_input_hz = hz
+        self.game_input_var.set(self._rate_labels[hz])
+        self._persist_settings()
+        if self.recorder is None:
+            self.refresh_steps(select=self._selected_steps())
+        else:
+            self._update_short_note()
 
     def _update_trigger_monitor(self):
         wanted = (self.settings.triggers_enabled and self.client is not None

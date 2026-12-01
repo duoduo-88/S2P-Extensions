@@ -111,6 +111,40 @@ EN = {
         "The window is closed, but S2P-KBM-Macro keeps running in the background "
         "and controller triggers keep working.\nTo show it again, click its name in S2P's tray menu or choose Open in S2P's Extensions window. Disable it there to quit."
     ),
+    "遊戲讀取輸入": "Game input rate",
+    "{hz} Hz 以上": "{hz} Hz or more",
+    "{rate} 為 {ms} ms": "{ms} ms at {rate}",
+    "橘色 {short} 步：短於 {ms} ms": "{short} in orange: under {ms} ms",
+    "橘色 {short} 步與重複間隔：短於 {ms} ms": "{short} in orange and the repeat gap: under {ms} ms",
+    "重複間隔：短於 {ms} ms": "Repeat gap: under {ms} ms",
+    "遊戲每秒讀取輸入 {rate}：每個步驟建議至少 {ms} ms，太短時部分遊戲可能讀不到。": (
+        "Game input rate {rate}: keep each step at least {ms} ms; some games miss shorter ones."
+    ),
+    (
+        "遊戲每秒讀取輸入幾次，不一定等於畫面 FPS。\n\n"
+        "大多數遊戲以按鍵事件讀取鍵盤與滑鼠，很短的按鍵也收得到。但逐格讀取按鍵狀態的遊戲，"
+        "或使用實體鍵鼠輸出（S2P-Sim-Hardware）時，短於一次讀取間隔的按鍵或停頓可能被漏掉。\n\n"
+        "短於下列長度的步驟會以橘色標示：{limits}。\n\n"
+        "不確定時選 60 Hz，或用巨集實測：\n"
+        "1. 做一個 10 ms 按鍵、接著 100 ms 以上不按鍵的巨集，重複 20 次；停頓要比該動作的冷卻時間長。\n"
+        "2. 數遊戲做出反應的次數，例如角色跳了幾下、開了幾槍。\n"
+        "3. 約 6 次有反應是 30 Hz，約 12 次是 60 Hz；20 次都有反應就選 144 Hz 以上。"
+    ): (
+        "How often the game reads input each second; not always its frame rate.\n\n"
+        "Most games read the keyboard and mouse as key events, so even very short "
+        "presses arrive. Games that check which keys are down once per frame, or "
+        "hardware keyboard/mouse output (S2P-Sim-Hardware), can miss a press or "
+        "pause shorter than one read.\n\n"
+        "Steps shorter than these are shown in orange: {limits}.\n\n"
+        "If unsure, choose 60 Hz, or test with a macro:\n"
+        "1. Make a macro of a 10 ms key press followed by at least 100 ms with "
+        "nothing pressed, repeated 20 times; the pause must be longer than the "
+        "action's cooldown.\n"
+        "2. Count how often the game reacts, for example how many times the "
+        "character jumps or fires.\n"
+        "3. About 6 reactions means 30 Hz, about 12 means 60 Hz; if all 20 react, "
+        "choose 144 Hz or more."
+    ),
 }
 
 NOTICE = {

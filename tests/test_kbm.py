@@ -155,6 +155,7 @@ class TextTests(unittest.TestCase):
         texts = set(re.findall(r'tr\("([^"]+)"\)', source))
         texts |= set(re.findall(r'_set_status\(\s*"([^"]+)"', source))
         texts |= set(app_module.REJECT_REASON.values()) | set(app_module.MOUSE_LABEL.values())
+        texts.add(app_module.GAME_INPUT_HELP)
         texts |= {"有 {skipped} 個按鍵 S2P 無法送出，已略過。",
                   "按一下：播放一次，播放中再按一次停止", "按住時重複：按住時不停重複播放，放開立即停止"}
         missing = sorted(text for text in texts if text not in EN and text != "#")
@@ -262,6 +263,24 @@ class AppTests(unittest.TestCase):
         self.assertIsNone(app.recorder)
         self.assertEqual([step.keys for step in app.library.load("Copy").steps], [("A",)])
         self.assertIn("錄製完成", app.status_label.cget("text"))
+
+    def test_steps_shorter_than_the_game_input_rate_are_marked(self):
+        app = self.app
+        app.macro_list.selection_set(0)
+        app.select_macro()
+        self.assertEqual(app.settings.game_input_hz, 60)
+        self.assertEqual(app.tree.item("0", "tags"), ("short",))  # 20 ms < 33 ms
+        self.assertEqual(app.short_label.cget("text"), "橘色 1 步：短於 33 ms")
+        self.assertIn("{limits}", app_module.GAME_INPUT_HELP)
+        self.assertIn("30 Hz 為 66 ms", app.rate_help.text)
+        app.set_game_input_rate(144)
+        self.assertEqual(app.tree.item("0", "tags"), "")
+        self.assertEqual(app.short_label.cget("text"), "")
+        self.assertEqual(AppSettings.load(Path(self.folder.name) / "settings.json").game_input_hz, 144)
+        app.gap_var.set("10")  # typing updates the note before it is saved
+        self.assertEqual(app.short_label.cget("text"), "重複間隔：短於 16 ms")
+        app.gap_var.set("0")  # no gap at all is not a short gap
+        self.assertEqual(app.short_label.cget("text"), "")
 
     def test_window_size_stays_fixed_and_language_switches(self):
         app = self.app

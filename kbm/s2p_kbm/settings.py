@@ -11,6 +11,11 @@ from pathlib import Path
 
 from .engine import DEFAULT_LOOP_GAP_MS
 
+# How often the game reads input (not its frame rate) -> the shortest step in
+# ms it always sees.  Same values as S2P-Joystick-Macro.
+GAME_INPUT_RATES = {30: 66, 60: 33, 144: 16}
+DEFAULT_GAME_INPUT_HZ = 60
+
 
 def data_directory():
     """Next to the EXE when packaged (portable), else the kbm/ folder."""
@@ -28,6 +33,7 @@ class AppSettings:
     triggers_enabled: bool = True
     # Gap with everything released between two repeats of a held trigger.
     loop_gap_ms: int = DEFAULT_LOOP_GAP_MS
+    game_input_hz: int = DEFAULT_GAME_INPUT_HZ
 
     @classmethod
     def load(cls, path):
@@ -45,6 +51,8 @@ class AppSettings:
         if settings.language not in ("zh", "en"):
             settings.language = "zh"
         settings.loop_gap_ms = max(0, min(5000, settings.loop_gap_ms))
+        if settings.game_input_hz not in GAME_INPUT_RATES:
+            settings.game_input_hz = DEFAULT_GAME_INPUT_HZ
         return settings
 
     def save(self, path):
