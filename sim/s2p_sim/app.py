@@ -10,6 +10,7 @@ from pathlib import Path
 from tkinter import ttk
 
 from s2p_ext import AutoConnection, ExtensionClient
+from s2p_ext.help_tip import HelpTip
 from s2p_ext.single_instance import SingleInstance
 
 from . import __version__
@@ -36,6 +37,12 @@ APP_NAME = "S2P-Sim-Hardware"  # product name; never translated
 APP_TITLE = f"{APP_NAME} v{__version__}"
 ASSETS = Path(__file__).resolve().parent / "assets"
 INSTANCE_EVENT = "Local\\S2P-Sim-Hardware.Show"
+TIMEOUT_RELEASE_HELP = (
+    "S2P 會在按住映射按鍵時持續通知 ESP32；超過 0.5 秒沒收到時，ESP32 會自己放開按住的按鍵，避免卡鍵。"
+    "這裡是 ESP32 插上後發生的次數。\n\n"
+    "電腦短暫卡頓、切換設定或重啟連線都可能造成，偶爾幾次無妨。"
+    "如果玩遊戲時它一直增加，表示按住的鍵會提早鬆開，請回報。"
+)
 BACKGROUND_ENV = "S2P_EXTENSION_BACKGROUND"  # set by S2P when it starts us itself
 REJECT_REASON = {
     "unauthorized": "未授權（請先把此工具加入 S2P 的擴充工具清單）",
@@ -229,7 +236,12 @@ class SimApp:
             body, text=tr("使用實體鍵鼠輸出"), variable=self.use_var, command=self.toggle_output,
         ).grid(row=1, column=1, columnspan=2, sticky="w", pady=(6, 0))
         self.output_label = line(2, 1, columnspan=2)
-        self.diagnostic_label = line(3, 1, columnspan=2, lines=1, fg="#666666")
+        # The count stays on one line; what it means is in the "?" help.
+        diagnostic = ttk.Frame(body)
+        diagnostic.grid(row=3, column=1, columnspan=2, sticky="nw")
+        self.diagnostic_label = tk.Label(diagnostic, text="", anchor="w", fg="#666666")
+        self.diagnostic_label.pack(side="left")
+        self.diagnostic_help = HelpTip(diagnostic, tr(TIMEOUT_RELEASE_HELP))
 
         ttk.Label(body, text=tr("按鍵映射")).grid(
             row=4, column=0, columnspan=3, sticky="w", pady=(10, 4))
@@ -260,7 +272,6 @@ class SimApp:
         cells = (
             (self.connection_label, (1, 0)),
             (self.output_label, (1, 2, 2, 2)),
-            (self.diagnostic_label, (1, 3, 2, 3)),
             (self.mapping_note, (0, 6, 2, 6)),
         )
         for label, cell in cells:
@@ -297,9 +308,16 @@ class SimApp:
         self.output_label.configure(text=tr(line).format(reason=tr(reason)) if reason else tr(line))
         diagnostic = ""
         if status and status.get("firmware_supported"):
-            diagnostic = tr("ESP32 逾時自動放開按鍵：{count} 次（偶爾幾次無妨，玩遊戲時持續增加才需留意）").format(
+            diagnostic = tr("ESP32 逾時自動放開按鍵：{count} 次").format(
                 count=int(status.get("timeout_releases", 0)))
         self.diagnostic_label.configure(text=diagnostic)
+        # The "?" belongs to the count: shown only together with it.
+        help_label = self.diagnostic_help.label
+        if diagnostic and not help_label.winfo_manager():
+            help_label.pack(side="left", padx=(6, 0))
+        elif not diagnostic and help_label.winfo_manager():
+            self.diagnostic_help.hide()
+            help_label.pack_forget()
 
         rows = tuple(snapshot.mappings)
         if rows != self._shown:

@@ -56,7 +56,8 @@ The grey line below the output shows how many times, since the ESP32 was
 plugged in, it released held keys itself because S2P sent no update for 0.5 s.
 An occasional count is harmless: a short PC stall, a settings change or a
 restarted connection can cause one. If it keeps rising while you play, held
-keys are being let go early; report it.
+keys are being let go early; report it. Hover over the **?** next to it for
+the same explanation.
 
 ## 4. Background and closing
 

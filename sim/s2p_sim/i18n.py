@@ -51,9 +51,19 @@ EN = {
     "媒體鍵與音量鍵沒有 USB 鍵盤代碼，仍由 S2P 軟體模擬。": (
         "Media and volume keys have no USB keyboard code, so S2P still injects them."
     ),
-    "ESP32 逾時自動放開按鍵：{count} 次（偶爾幾次無妨，玩遊戲時持續增加才需留意）": (
-        "Keys the ESP32 released after a timeout: {count} (an occasional one is "
-        "harmless; look into it only if it keeps rising while you play)"
+    "ESP32 逾時自動放開按鍵：{count} 次": "Keys the ESP32 released after a timeout: {count}",
+    (
+        "S2P 會在按住映射按鍵時持續通知 ESP32；超過 0.5 秒沒收到時，ESP32 會自己放開按住的按鍵，避免卡鍵。"
+        "這裡是 ESP32 插上後發生的次數。\n\n"
+        "電腦短暫卡頓、切換設定或重啟連線都可能造成，偶爾幾次無妨。"
+        "如果玩遊戲時它一直增加，表示按住的鍵會提早鬆開，請回報。"
+    ): (
+        "While you hold a mapped key, S2P keeps telling the ESP32. If nothing arrives "
+        "for 0.5 s, the ESP32 releases the held keys itself so none can get stuck. "
+        "This counts how often that happened since the ESP32 was plugged in.\n\n"
+        "A short PC stall, a settings change or a restarted connection can cause one, "
+        "so an occasional count is harmless. If it keeps rising while you play, held "
+        "keys are being let go early; please report it."
     ),
     "確定": "OK",
     "取消": "Cancel",

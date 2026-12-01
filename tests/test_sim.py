@@ -167,7 +167,7 @@ class TextTests(unittest.TestCase):
 
     def test_every_shown_string_has_an_english_translation(self):
         texts = [*app_module.REJECT_REASON.values(), *app_module.REASON.values(),
-                 *app_module.ROUTE_LABEL.values()]
+                 *app_module.ROUTE_LABEL.values(), app_module.TIMEOUT_RELEASE_HELP]
         source = Path(app_module.__file__).read_text(encoding="utf-8")
         texts += re.findall(r'tr\("([^"]+)"\)', source)
         for text in texts:
@@ -246,6 +246,10 @@ class AppTests(unittest.TestCase):
         self.assertEqual(rows[2][:3], ("左搖桿 ↑", "鍵盤", "W"))
         self.assertIn("媒體鍵", app.mapping_note.cget("text"))
         self.assertFalse(hasattr(app, "firmware_button"))  # no firmware switch to manage
+        # The timeout count stays on one line; its meaning is in the "?" help.
+        self.assertEqual(app.diagnostic_label.cget("text"), "ESP32 逾時自動放開按鍵：0 次")
+        self.assertTrue(app.diagnostic_help.label.winfo_manager())
+        self.assertIn("0.5 秒", app.diagnostic_help.text)
 
         app.use_var.set(False)
         app.toggle_output()
