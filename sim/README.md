@@ -56,7 +56,7 @@ controller and does not change S2P's mappings.
 |---|---|
 | **Connection** | Whether the tool is connected to S2P, or why S2P refused it |
 | **Hardware output** | The on/off choice, whether S2P's output now goes through the ESP32, or why not |
-| **Keyboard and mouse mappings** | Buttons the active profile maps to the keyboard or mouse, and their output |
+| **Keyboard and mouse mappings** | Buttons and stick directions the active profile maps to the keyboard or mouse, and their output |
 
 Media and volume keys have no USB keyboard code, so S2P keeps injecting them;
 they show as **Injected** in the mapping list.

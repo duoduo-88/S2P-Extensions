@@ -40,8 +40,11 @@ With **Use hardware keyboard/mouse output** checked (the default), the output
 line shows **Active: mapped keys leave the ESP32's USB keyboard and mouse**.
 Uncheck it to return to injected output while keeping the tool open.
 
-The mapping list shows every button the active profile and mapping layer map
-to the keyboard or mouse:
+The mapping list shows every button and stick direction the active profile and
+mapping layer map to the keyboard or mouse. A stick direction appears in the
+Source column as, for example, "Left stick ↑"; only the directions the stick's
+mode uses are listed (no diagonals in 4-way mode).
+
 
 | Output | Meaning |
 |---|---|

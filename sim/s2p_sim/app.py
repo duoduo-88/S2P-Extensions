@@ -17,6 +17,21 @@ from .i18n import NOTICE, Translator
 from .settings import AppSettings, data_directory
 from .sync import HardwareSync, output_route
 
+STICK_NAMES = {"LEFT": "左搖桿", "RIGHT": "右搖桿"}
+DIRECTION_ARROWS = {
+    "UP": "↑", "UP_RIGHT": "↗", "RIGHT": "→", "DOWN_RIGHT": "↘",
+    "DOWN": "↓", "DOWN_LEFT": "↙", "LEFT": "←", "UP_LEFT": "↖",
+}
+
+
+def mapping_source(item, tr):
+    """"A" for a button, "左搖桿 ↑" for a stick direction S2P maps."""
+    stick = STICK_NAMES.get(item.get("stick"))
+    arrow = DIRECTION_ARROWS.get(item.get("direction"))
+    if stick and arrow:
+        return f"{tr(stick)} {arrow}"
+    return item.get("button", "")
+
 APP_NAME = "S2P-Sim-Hardware"  # product name; never translated
 APP_TITLE = f"{APP_NAME} v{__version__}"
 ASSETS = Path(__file__).resolve().parent / "assets"
@@ -224,7 +239,7 @@ class SimApp:
         listing.columnconfigure(0, weight=1)
         listing.rowconfigure(0, weight=1)
         tree = ttk.Treeview(listing, columns=columns, show="headings", height=8, selectmode="none")
-        for column, title, width in zip(columns, ("按鍵", "類型", "目標", "輸出"), (90, 80, 180, 110)):
+        for column, title, width in zip(columns, ("來源", "類型", "目標", "輸出"), (110, 80, 160, 110)):
             tree.heading(column, text=tr(title))
             tree.column(column, width=self._px(width), stretch=column == "target")
         tree.grid(row=0, column=0, sticky="nsew")
@@ -296,14 +311,14 @@ class SimApp:
                 route = output_route(kind, item.get("target"))
                 routes.add(route)
                 self.tree.insert("", "end", values=(
-                    item.get("button", ""),
+                    mapping_source(item, tr),
                     tr({"keyboard": "鍵盤", "mouse": "滑鼠"}.get(kind, kind)),
                     item.get("target", ""),
                     tr(ROUTE_LABEL[route]),
                 ))
             notes = []
             if not rows and snapshot.granted:
-                notes.append(tr("目前方案沒有映射到鍵盤或滑鼠的按鍵。"))
+                notes.append(tr("目前方案沒有映射到鍵盤或滑鼠的按鍵或搖桿方向。"))
             if routes & {"injected", "mixed"}:
                 notes.append(tr("媒體鍵與音量鍵沒有 USB 鍵盤代碼，仍由 S2P 軟體模擬。"))
             self.mapping_note.configure(text="\n".join(notes))

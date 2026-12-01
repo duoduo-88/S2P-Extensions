@@ -34,7 +34,9 @@ EN = {
     "傳送到 ESP32 失敗，已改回軟體模擬": "sending to the ESP32 failed; back to injected output",
     "ESP32 連線中斷，已改回軟體模擬": "the ESP32 link was lost; back to injected output",
     "按鍵映射": "Keyboard and mouse mappings",
-    "按鍵": "Button",
+    "來源": "Source",
+    "左搖桿": "Left stick",
+    "右搖桿": "Right stick",
     "類型": "Type",
     "目標": "Target",
     "輸出": "Output",
@@ -43,7 +45,9 @@ EN = {
     "實體": "Hardware",
     "軟體模擬": "Injected",
     "部分軟體模擬": "Partly injected",
-    "目前方案沒有映射到鍵盤或滑鼠的按鍵。": "The active profile maps no button to the keyboard or mouse.",
+    "目前方案沒有映射到鍵盤或滑鼠的按鍵或搖桿方向。": (
+        "The active profile maps no button or stick direction to the keyboard or mouse."
+    ),
     "媒體鍵與音量鍵沒有 USB 鍵盤代碼，仍由 S2P 軟體模擬。": (
         "Media and volume keys have no USB keyboard code, so S2P still injects them."
     ),

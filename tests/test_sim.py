@@ -193,6 +193,8 @@ class FakeConnection:
         self.client = FakeClient(mappings=[
             {"button": "A", "kind": "keyboard", "target": "SPACE"},
             {"button": "B", "kind": "keyboard", "target": "VOLUME_UP"},
+            {"button": "LS_UP", "kind": "keyboard", "target": "W",
+             "stick": "LEFT", "direction": "UP"},
         ])
         self.stopped = False
 
@@ -240,7 +242,8 @@ class AppTests(unittest.TestCase):
         self.assertIn("已連接 S2P", app.connection_label.cget("text"))
         self.assertIn("實體輸出中", app.output_label.cget("text"))
         rows = [app.tree.item(item, "values") for item in app.tree.get_children()]
-        self.assertEqual([row[3] for row in rows], ["實體", "軟體模擬"])
+        self.assertEqual([row[3] for row in rows], ["實體", "軟體模擬", "實體"])
+        self.assertEqual(rows[2][:3], ("左搖桿 ↑", "鍵盤", "W"))
         self.assertIn("媒體鍵", app.mapping_note.cget("text"))
         self.assertFalse(hasattr(app, "firmware_button"))  # no firmware switch to manage
 
@@ -256,6 +259,7 @@ class AppTests(unittest.TestCase):
         self.assertIn("Connected to S2P", app.connection_label.cget("text"))
         rows = [app.tree.item(item, "values") for item in app.tree.get_children()]
         self.assertEqual(rows[0][1:], ("Keyboard", "SPACE", "Hardware"))
+        self.assertEqual(rows[2][0], "Left stick ↑")
 
     def test_close_button_keeps_the_output_running(self):
         app = self.app
