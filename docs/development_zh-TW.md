@@ -45,10 +45,12 @@ connection.stop()             # 送出 bye；S2P 清除此工具輸入
 
 ## 發佈
 
-- 以 Python 開發，用 PyInstaller 打包成單一 EXE（範例：`macro/build.ps1`）。
+- 以 Python 開發，用 PyInstaller 打包成資料夾（onedir：`<工具名>.exe` 旁邊有 `_internal\`）；單一 EXE 比較容易被防毒軟體誤判。
+  替工具寫一個 `build.ps1`，以工具名稱、資料夾與套件呼叫 `scripts/build_tool.ps1`（範例：`macro/build.ps1`）。
+  它會在 `build\<工具名>\` 建置，只替換 `dist\<工具名>\` 裡的 EXE 與 `_internal\`，那裡的測試資料會保留；工具執行中時會拒絕建置。
 - 把工具加進 `scripts/package_release.ps1` 的 `$tools` 清單，發佈 zip 的 `S2P-Extensions\` 內就會有它自己的資料夾。
-  建置輸出放在 `dist\<工具名>\`，內含 `<工具名>.exe`、`README.md`、`README_zh-TW.md`；並在 `release/README*.md` 列出。
-- 建置時依工具版本產生清單檔（範例：`macro/build.ps1` 中的 `scripts/tool_manifest.py manifest`），並放進 zip 內工具的資料夾。
+  建置輸出放在 `dist\<工具名>\`，內含 `<工具名>.exe`、`_internal\`、`README.md`、`README_zh-TW.md`；並在 `release/README*.md` 列出。
+- 建置時依工具版本產生清單檔（`scripts/build_tool.ps1` 會執行 `scripts/tool_manifest.py manifest`），並放進 zip 內工具的資料夾。
   `scripts/package_release.ps1` 會再產生列出所有工具的 `dist\s2p-extensions-updates.json`；每次發佈 GitHub release
   都要把它和 zip 一起附上，因為所有清單檔的 `update_url` 都指向最新 release 的這個檔案。
 - 在 `<原始碼資料夾>/manual/` 撰寫工具自己的手冊 `USER_GUIDE.md` 與 `USER_GUIDE_zh-TW.md`，截圖放在

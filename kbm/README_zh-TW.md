@@ -20,7 +20,7 @@ S2P-XInput-Lite 的獨立擴充工具：按下手把按鍵時播放一段鍵盤�
 
 ## 設定
 
-1. 把 `S2P-KBM-Macro.exe` 放在任意資料夾，巨集與設定會存在旁邊的 `kbm_macros\` 與 `settings.json`。
+1. 把 `S2P-KBM-Macro` 資料夾放在任意位置。EXE 需要旁邊的 `_internal\` 資料夾才能執行，巨集與設定也會存在這裡的 `kbm_macros\` 與 `settings.json`。
 2. 在 S2P-XInput-Lite 開啟「擴充工具」，選「新增工具...」並選擇這個 EXE。工具連線後 S2P 會詢問
    「允許送出鍵盤／滑鼠」與「允許讀取控制器狀態」，按「允許」即可（也可以在「權限」自行勾選）。
 3. 開啟工具，「連線」顯示「已連接 S2P」即可使用。

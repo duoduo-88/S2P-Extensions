@@ -24,7 +24,8 @@ The user guides are online:
 ## How to use
 
 1. Put the whole `S2P-Extensions` folder anywhere. Each tool keeps its
-   settings in its own folder.
+   settings in its own folder, and its EXE needs the `_internal\` folder next
+   to it: move whole tool folders, never an EXE alone.
 2. In S2P-XInput-Lite, open **Extensions**, select **Add Tool...**, and choose
    the tool's EXE; it is enabled in the list right away. Up to 4 tools can be
    enabled at the same time.
@@ -35,6 +36,19 @@ The user guides are online:
    they close together with S2P.
 5. Keep each tool's `.s2p.json` file next to its EXE. S2P's **Check for
    Updates** reads it to find newer versions.
+
+## If Windows blocks a tool
+
+The tools are not code-signed.
+
+- **"Windows protected your PC"**: choose **More info**, then **Run anyway**.
+  Next time, right-click the ZIP before extracting, choose **Properties**, and
+  tick **Unblock** to avoid it for every tool.
+- **Antivirus removed a tool**: if it came from the official Releases page,
+  restore it and add the tool's folder as an exclusion.
+- **Smart App Control** on Windows 11 blocks unsigned programs entirely.
+
+Details: [If Windows blocks a tool](https://github.com/duoduo-88/S2P-Extensions/blob/main/manual/USER_GUIDE.md#13-if-windows-blocks-a-tool).
 
 ## Responsibility
 

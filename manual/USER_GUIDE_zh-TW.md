@@ -15,7 +15,7 @@
 
 ## 目錄
 
-- [1. 開始使用](#1-開始使用)
+- [1. 開始使用](#1-開始使用)（含 [Windows 擋住工具時](#13-windows-擋住工具時)）
 - [2. 在 S2P 連接工具](#2-在-s2p-連接工具)（含 [檢查更新](#25-檢查更新)）
 - [3. 工具輸入如何合併](#3-工具輸入如何合併)
 - [4. 啟動與關閉](#4-啟動與關閉)
@@ -43,6 +43,7 @@ S2P-Extensions\
 ├─ LICENSE
 ├─ S2P-Joystick-Macro\
 │  ├─ S2P-Joystick-Macro.exe
+│  ├─ _internal\                    EXE 執行需要的檔案，請和 EXE 放在一起
 │  ├─ S2P-Joystick-Macro.s2p.json   給 S2P 讀取的版本與更新網址
 │  └─ README.md、README_zh-TW.md
 ├─ S2P-Sim-Hardware\              結構相同
@@ -51,13 +52,29 @@ S2P-Extensions\
 
 使用手冊不在 ZIP 內，README 裡有線上手冊的連結。
 
-每個工具的設定與資料都存在自己的資料夾裡，搬移工具資料夾時資料會一起搬走。搬移 EXE 後，請在 S2P
-重新新增（見 2.1）。
+每個工具都是一個資料夾：EXE 必須和旁邊的 `_internal\` 資料夾一起才能執行，搬移或複製時請整個工具資料夾一起，
+不要只搬 EXE。工具的設定與資料也存在這個資料夾裡，會一起搬走。搬移工具資料夾後，請在 S2P 重新新增它的 EXE（見 2.1）。
 
 請讓每個 `.s2p.json` 檔和同名的 EXE 放在一起，S2P 會讀取它來檢查工具更新（見 2.5）。
 
-升級時先關閉工具，再用新版 EXE 與 `.s2p.json` 取代舊檔。請保留各工具資料夾內原有的資料檔（S2P-Joystick-Macro 是
+升級時先關閉工具，再用新版的 EXE、`_internal\` 資料夾與 `.s2p.json` 覆蓋舊檔；請先刪除舊的 `_internal\`，
+避免留下過時的檔案（舊的單一 EXE 版本沒有這個資料夾）。請保留各工具資料夾內原有的資料檔（S2P-Joystick-Macro 是
 `macros\` 與 `settings.json`；S2P-Sim-Hardware 是 `settings.json`；S2P-KBM-Macro 是 `kbm_macros\` 與 `settings.json`）。
+
+### 1.3 Windows 擋住工具時
+
+這些工具沒有程式碼簽章，Windows 與防毒軟體對剛下載的 EXE 可能比較謹慎。請只從官方
+[Releases](https://github.com/duoduo-88/S2P-Extensions/releases) 頁面下載。
+
+- **第一次啟動出現「Windows 已保護您的電腦」**（SmartScreen）：按「其他資訊」，再按「仍要執行」。
+  想一次避免所有工具出現這個提示，可在**解壓縮之前**對下載的 ZIP 按右鍵 →「內容」，勾選「解除封鎖」後按「確定」，再解壓縮。
+- **防毒軟體刪除或隔離工具**：工具以 PyInstaller 打包，部分防毒軟體會誤判；S2P-KBM-Macro 錄製時也會監看鍵盤與滑鼠。
+  確認檔案來自官方 Releases 頁面後，從隔離區還原，並把工具資料夾加入排除清單。Microsoft Defender 的誤判可到
+  [Microsoft 檔案提交頁面](https://www.microsoft.com/wdsi/filesubmission) 回報。
+- **智慧型應用程式控制（Smart App Control）**（部分新安裝的 Windows 11）：會直接擋下沒有簽章的程式，沒有「仍要執行」可按，
+  S2P-XInput-Lite 也一樣。只能在「Windows 安全性 > 應用程式與瀏覽器控制 > 智慧型應用程式控制設定」關閉。
+  許多 Windows 版本關閉後必須重設 Windows 才能再開啟，請謹慎決定。
+- **公司或學校的電腦**可能只允許核准的程式，請洽電腦管理員。
 
 ## 2. 在 S2P 連接工具
 
@@ -155,7 +172,8 @@ S2P 仍是唯一的虛擬 Xbox 手把，工具的輸入會併入 S2P 原本就�
 
 | 狀況 | 處理方式 |
 |---|---|
-| 工具顯示 **等待 S2P-XInput-Lite…** | 確認 S2P-XInput-Lite v0.8.2 以上正在執行、已開始連線，且工具在擴充工具清單中為啟用。 |
+| 出現「Windows 已保護您的電腦」，或防毒軟體刪除了工具 | 見 [1.3](#13-windows-擋住工具時)。 |
+| 工具顯示 **等待 S2P-XInput-Lite…** | 確認 S2P-XInput-Lite v0.8.2 以上（S2P-Sim-Hardware 與 S2P-KBM-Macro 需要 v0.8.4）正在執行、已開始連線，且工具在擴充工具清單中為啟用。 |
 | **未授權** | 在 S2P 的擴充工具視窗加入這個 EXE。放在其他資料夾的複本會被視為不同工具。 |
 | **與其他擴充工具搶同一支搖桿** | 另一個已啟用的工具佔用了這支搖桿。停用其中一個，或只讓一個工具控制搖桿。 |
 | **S2P 未給予任何權限** | 允許工具要求的權限，或在 S2P 擴充工具視窗為這個工具勾選。 |

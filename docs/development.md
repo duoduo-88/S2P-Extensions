@@ -48,14 +48,19 @@ connection.stop()             # sends bye; S2P clears this tool's input
 
 ## Releasing
 
-- Develop in Python and package a single EXE with PyInstaller (example:
-  `macro/build.ps1`).
+- Develop in Python and package the tool as a folder with PyInstaller
+  (onedir: `<Tool>.exe` next to `_internal\`). A one-file EXE is misjudged
+  by antivirus software more often. Give the tool a `build.ps1` that calls
+  `scripts/build_tool.ps1` with its name, folder and package (example:
+  `macro/build.ps1`). The script builds in `build\<Tool>\` and replaces only
+  the EXE and `_internal\` in `dist\<Tool>\`, so test data kept there
+  survives, and it refuses to build while the tool runs.
 - Add the tool to the `$tools` list in `scripts/package_release.ps1` so it
   gets its own folder inside the release zip's `S2P-Extensions\` folder. Its
-  build output goes to `dist\<Tool>\` with `<Tool>.exe`, `README.md` and
-  `README_zh-TW.md`; also list it in `release/README*.md`.
-- Write the manifest from the tool's version at build time (example:
-  `scripts/tool_manifest.py manifest` in `macro/build.ps1`) and copy it into
+  build output goes to `dist\<Tool>\` with `<Tool>.exe`, `_internal\`,
+  `README.md` and `README_zh-TW.md`; also list it in `release/README*.md`.
+- Write the manifest from the tool's version at build time
+  (`scripts/build_tool.ps1` runs `scripts/tool_manifest.py manifest`) and copy it into
   the tool's zip folder. `scripts/package_release.ps1` then writes
   `dist\s2p-extensions-updates.json` listing every tool; attach it to each
   GitHub release next to the zip, because every manifest's `update_url`

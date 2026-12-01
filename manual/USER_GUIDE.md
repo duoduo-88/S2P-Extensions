@@ -14,7 +14,7 @@ troubleshooting. Each tool has its own guide for using the tool itself.
 
 ## Contents
 
-- [1. Getting started](#1-getting-started)
+- [1. Getting started](#1-getting-started) (including [if Windows blocks a tool](#13-if-windows-blocks-a-tool))
 - [2. Connecting tools in S2P](#2-connecting-tools-in-s2p) (including [updates](#25-checking-for-updates))
 - [3. How tool input is combined](#3-how-tool-input-is-combined)
 - [4. Starting and closing](#4-starting-and-closing)
@@ -45,6 +45,7 @@ S2P-Extensions\
 ├─ LICENSE
 ├─ S2P-Joystick-Macro\
 │  ├─ S2P-Joystick-Macro.exe
+│  ├─ _internal\                    files the EXE needs; keep it next to the EXE
 │  ├─ S2P-Joystick-Macro.s2p.json   version and update address for S2P
 │  └─ README.md, README_zh-TW.md
 ├─ S2P-Sim-Hardware\              same layout
@@ -53,17 +54,44 @@ S2P-Extensions\
 
 The user guides are not in the ZIP; the READMEs link to them online.
 
-Each tool keeps its settings and data in its own folder, so moving a tool
-folder moves its data too. After moving an EXE, add it again in S2P (see 2.1).
+Each tool is a folder: its EXE only runs with the `_internal\` folder next to
+it, so move or copy the whole tool folder, never the EXE alone. The tool
+keeps its settings and data in that folder too, so they move with it. After
+moving a tool folder, add its EXE again in S2P (see 2.1).
 
 Keep each `.s2p.json` file next to its EXE with the same name; S2P reads it
 to check the tool for updates (see 2.5).
 
-To upgrade, close the tools, then replace the old EXE and `.s2p.json` files
-with the new ones.
+To upgrade, close the tools, then copy the new EXE, `_internal\` folder and
+`.s2p.json` file over the old ones. Delete the old `_internal\` folder first
+so no outdated files stay behind (older single-EXE versions have none).
 Keep the existing data files in each tool folder (S2P-Joystick-Macro:
 `macros\` and `settings.json`; S2P-Sim-Hardware: `settings.json`;
 S2P-KBM-Macro: `kbm_macros\` and `settings.json`).
+
+### 1.3 If Windows blocks a tool
+
+The tools are not code-signed, so Windows and antivirus software may treat a
+newly downloaded EXE with caution. Download them only from the official
+[Releases](https://github.com/duoduo-88/S2P-Extensions/releases) page.
+
+- **"Windows protected your PC"** (SmartScreen) on first start: choose
+  **More info**, then **Run anyway**. To avoid it for every tool at once,
+  right-click the downloaded ZIP *before extracting*, choose **Properties**,
+  tick **Unblock**, select **OK**, and then extract.
+- **Antivirus removes or quarantines a tool**: the tools are packed with
+  PyInstaller, which some antivirus programs misjudge, and S2P-KBM-Macro
+  watches the keyboard and mouse while it records. If the file came from the
+  official Releases page, restore it from quarantine and add the tool's folder
+  as an exclusion. False detections by Microsoft Defender can be reported at
+  [Microsoft's file submission page](https://www.microsoft.com/wdsi/filesubmission).
+- **Smart App Control** (some new Windows 11 installations) blocks unsigned
+  programs with no **Run anyway** option; S2P-XInput-Lite is affected too. It
+  can only be turned off in **Windows Security > App & browser control > Smart
+  App Control settings**. On many Windows versions it cannot be turned back on
+  without resetting Windows, so decide carefully.
+- **Work or school PCs** may only allow approved programs. Ask the
+  administrator.
 
 ## 2. Connecting tools in S2P
 
@@ -191,6 +219,7 @@ gyro and button mapping keep working as before.
 
 | Problem | What to do |
 |---|---|
+| "Windows protected your PC", or antivirus removed the tool | See [1.3](#13-if-windows-blocks-a-tool). |
 | The tool says **Waiting for S2P-XInput-Lite…** | Make sure S2P-XInput-Lite v0.8.2 or later (v0.8.4 for S2P-Sim-Hardware and S2P-KBM-Macro) is running, its connection is started, and the tool is enabled in the Extensions list. |
 | S2P never asked for permissions | The window appears only while S2P's main window is shown, and only for permissions you have not answered. Tick them in the Extensions window instead. |
 | **unauthorized** | Add this exact EXE in S2P's Extensions window. A copy in another folder counts as a different tool. |

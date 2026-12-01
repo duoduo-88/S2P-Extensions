@@ -21,8 +21,9 @@ own and does not modify S2P.
 
 ## Install and connect
 
-1. Put `S2P-Joystick-Macro.exe` in any folder. Macros and settings are kept
-   next to it in `macros\` and `settings.json`.
+1. Put the `S2P-Joystick-Macro` folder anywhere. The EXE needs the
+   `_internal\` folder next to it; macros and settings are kept there too, in
+   `macros\` and `settings.json`.
 2. In S2P-XInput-Lite, open **Extensions**, select **Add Tool...**, and
    choose `S2P-Joystick-Macro.exe`. It is enabled in the list right away.
 3. To record, select it in the list and check **Allow reading controller

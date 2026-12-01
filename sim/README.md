@@ -30,7 +30,8 @@ controller and does not change S2P's mappings.
 
 ## Set up
 
-1. Put `S2P-Sim-Hardware.exe` in any folder; `settings.json` is kept next to it.
+1. Put the `S2P-Sim-Hardware` folder anywhere. The EXE needs the `_internal\`
+   folder next to it; `settings.json` is kept there too.
 2. In S2P-XInput-Lite, open **Extensions**, choose **Add Tool...** and select
    the EXE. When the tool connects, S2P asks for **Allow hardware
    keyboard/mouse output**; select **Allow** (or tick it under

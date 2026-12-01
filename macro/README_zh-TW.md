@@ -17,7 +17,7 @@ S2P-XInput-Lite 的獨立擴充工具：錄製手把按鍵與搖桿操作，並�
 
 ## 安裝與連線
 
-1. 把 `S2P-Joystick-Macro.exe` 放在任意資料夾（巨集與設定會存在同一個資料夾的 `macros\` 與 `settings.json`）。
+1. 把 `S2P-Joystick-Macro` 資料夾放在任意位置。EXE 需要旁邊的 `_internal\` 資料夾才能執行，巨集與設定也會存在這裡的 `macros\` 與 `settings.json`。
 2. 開啟 S2P-XInput-Lite →「擴充工具」，按「新增工具...」選擇 `S2P-Joystick-Macro.exe`，加入後即在清單中啟用。
 3. 要錄製時，在清單選取它，於「權限」勾選「允許讀取控制器狀態」（預設關閉）。權限變更後工具會自動重新連線。
 4. 開啟本工具（直接執行 EXE，或在 S2P 的擴充工具清單／系統匣選單按「開啟」）。
