@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import functools
 import math
 import os
 import queue
@@ -14,15 +13,14 @@ from tkinter import filedialog, messagebox, ttk
 from tkinter import font as tkfont
 
 from s2p_ext import AutoConnection, ExtensionClient
+from s2p_ext.help_tip import HelpTip
+from s2p_ext.single_instance import SingleInstance
 
 from . import __version__
 from .engine import MacroPlayer, MacroRecorder, TriggerMonitor
 from .i18n import NOTICE, Translator
 from .model import BUTTON_ORDER, Macro, MacroFormatError, MacroLibrary, Step
 from .settings import GAME_INPUT_RATES, SPEEDS, AppSettings, data_directory
-from .single_instance import SingleInstance
-from .tooltip_layout import wrap_tooltip_text
-from .tray import SystemTrayIcon
 
 APP_NAME = "S2P-Joystick-Macro"  # product name; never translated
 APP_TITLE = f"{APP_NAME} v{__version__}"
@@ -50,10 +48,11 @@ GAME_INPUT_HELP = (
     "3. 約 6 次有反應是 30 Hz，約 12 次是 60 Hz，20 次都有反應是 144 Hz 以上。"
 )
 BACKGROUND_ENV = "S2P_EXTENSION_BACKGROUND"  # set by S2P when it starts us itself
+INSTANCE_EVENT = "Local\\S2P-Joystick-Macro.Show"
 
 
 def started_in_background():
-    """S2P starts enabled tools with the connection; then stay in the tray."""
+    """S2P starts enabled tools with the connection; then stay hidden."""
     return os.environ.get(BACKGROUND_ENV) == "1" or "--background" in sys.argv[1:]
 
 
@@ -68,105 +67,6 @@ def center_window(window, parent=None):
         x = (window.winfo_screenwidth() - width) // 2
         y = (window.winfo_screenheight() - height) // 3
     window.geometry(f"+{max(0, x)}+{max(0, y)}")
-
-
-@functools.lru_cache(maxsize=1)
-def _monitor_api():
-    """(user32, MonitorInfo) on a private WinDLL, prototypes set once."""
-    import ctypes
-    from ctypes import wintypes
-
-    class MonitorInfo(ctypes.Structure):
-        _fields_ = [("cbSize", wintypes.DWORD), ("rcMonitor", wintypes.RECT),
-                    ("rcWork", wintypes.RECT), ("dwFlags", wintypes.DWORD)]
-
-    user32 = ctypes.WinDLL("user32")
-    user32.MonitorFromWindow.argtypes = (ctypes.c_void_p, ctypes.c_uint)
-    user32.MonitorFromWindow.restype = ctypes.c_void_p
-    user32.GetMonitorInfoW.argtypes = (ctypes.c_void_p, ctypes.POINTER(MonitorInfo))
-    return user32, MonitorInfo
-
-
-def _work_area(widget):
-    """Usable area (taskbar excluded) of the monitor showing ``widget``."""
-    try:
-        import ctypes
-
-        user32, MonitorInfo = _monitor_api()
-        monitor = user32.MonitorFromWindow(widget.winfo_toplevel().winfo_id(), 2)  # NEAREST
-        info = MonitorInfo()
-        info.cbSize = ctypes.sizeof(MonitorInfo)
-        if monitor and user32.GetMonitorInfoW(monitor, ctypes.byref(info)):
-            work = info.rcWork
-            return work.left, work.top, work.right, work.bottom
-    except (AttributeError, OSError):
-        pass
-    return 0, 0, widget.winfo_screenwidth(), widget.winfo_screenheight()
-
-
-class HelpTip:
-    """S2P's "?" help: a framed "?" whose text shows while it is hovered.
-
-    Same look and placement as S2P-XInput-Lite's ``create_help``/``ToolTip``:
-    a 320 px bubble to the lower right of the "?", moved to the other side
-    when it would leave the monitor's work area.
-    """
-
-    WRAP = 320
-    MARGIN = 5
-
-    def __init__(self, parent, text):
-        self.text = text
-        self.label = tk.Label(parent, text="?", width=2, relief="solid", borderwidth=1,
-                              cursor="question_arrow")
-        self._window = None
-        self.label.bind("<Enter>", lambda _event: self.show(), add="+")
-        self.label.bind("<Leave>", lambda _event: self.hide(), add="+")
-        self.label.bind("<Destroy>", lambda _event: self.hide(), add="+")
-
-    @property
-    def shown(self):
-        return self._window is not None
-
-    def show(self):
-        if self._window is not None:
-            return
-        owner = self.label.winfo_toplevel()
-        window = tk.Toplevel(owner)
-        window.withdraw()
-        window.wm_overrideredirect(True)
-        window.transient(owner)
-        left, top, right, bottom = _work_area(self.label)
-        label = tk.Label(window, text="", justify="left", relief="solid", borderwidth=1,
-                         padx=8, pady=6, wraplength=0)
-        # Wrapped like S2P's help so numbers keep their units and punctuation
-        # never starts a line (Tk's own wrapping breaks Chinese text badly).
-        measure = tkfont.Font(font=label.cget("font")).measure
-        label.configure(text=wrap_tooltip_text(
-            self.text, min(self.WRAP, max(160, right - left - 32)), measure))
-        label.pack()
-        window.update_idletasks()
-        width, height = window.winfo_reqwidth(), window.winfo_reqheight()
-        anchor_x, anchor_y = self.label.winfo_rootx(), self.label.winfo_rooty()
-        x = anchor_x + 25
-        y = anchor_y + max(25, self.label.winfo_height() + 5)
-        if x + width > right - self.MARGIN:
-            x = anchor_x - width - self.MARGIN
-        if y + height > bottom - self.MARGIN:
-            y = anchor_y - height - self.MARGIN
-        x = max(left + self.MARGIN, min(x, max(left + self.MARGIN, right - width - self.MARGIN)))
-        y = max(top + self.MARGIN, min(y, max(top + self.MARGIN, bottom - height - self.MARGIN)))
-        window.wm_geometry(f"+{x}+{y}")
-        window.deiconify()
-        self._window = window
-
-    def hide(self):
-        window, self._window = self._window, None
-        if window is not None:
-            try:
-                window.destroy()
-            except tk.TclError:
-                pass
 
 
 def bring_to_front(window):
@@ -212,18 +112,9 @@ def make_icon(master, kind, size, color):
     return image
 
 
-def default_tray(app):
-    return SystemTrayIcon(
-        APP_TITLE,
-        show_label=app.tr("顯示"),
-        exit_label=app.tr("結束"),
-        icon_path=ASSETS / "icon.ico",
-    )
-
-
 class MacroApp:
     def __init__(self, root, data_dir=None, connection_factory=AutoConnection,
-                 tray_factory=default_tray, show_requests=None, start_hidden=None):
+                 show_requests=None, start_hidden=None):
         self.root = root
         self._show_requests = show_requests if show_requests is not None else queue.SimpleQueue()
         self._hidden = False
@@ -261,9 +152,9 @@ class MacroApp:
         # 480 px plus the Game input rate row, so the smallest window still
         # shows as many step rows as before that row was added.
         root.minsize(int(640 * self.scale), int(512 * self.scale))
-        # X keeps the tool running (and connected) in the notification area,
-        # so controller triggers still work; Exit there really quits.
-        root.protocol("WM_DELETE_WINDOW", self.hide_to_tray)
+        # X only closes the window: the tool keeps running (and connected), so
+        # controller triggers still work, and S2P's tray menu or Open shows it.
+        root.protocol("WM_DELETE_WINDOW", self.hide_window)
         root.bind("<Escape>", lambda _event: self.stop_all())
         self.body = None
         if start_hidden is None:
@@ -271,20 +162,15 @@ class MacroApp:
         # The notice must be seen once, so only start hidden after it was accepted.
         start_hidden = start_hidden and self.settings.notice_accepted
         if start_hidden:
-            root.withdraw()  # avoid a flash of the window before it goes to the tray
+            root.withdraw()  # avoid a flash of the window before it hides
         self.build()
         center_window(root)
+        self._fit_window()
         if not self.settings.notice_accepted and not self.show_notice():
             self.root.after_idle(self.close)
             return
-        self.tray = tray_factory(self) if tray_factory else None
-        if self.tray is not None and not self.tray.start():
-            self.tray = None
         if start_hidden:
-            if self.tray is not None and self.tray.show():
-                self._hidden = True
-            else:
-                root.deiconify()  # no tray: a hidden window could not be reached
+            self._hidden = True  # S2P started it; S2P's tray menu or Open shows it
         self.connection.start()
         self._tick_job = self.root.after(100, self._tick)
 
@@ -369,8 +255,15 @@ class MacroApp:
         left.rowconfigure(0, weight=1)
         left.columnconfigure(0, weight=1, uniform="macro_buttons")
         left.columnconfigure(1, weight=1, uniform="macro_buttons")
-        self.macro_list = tk.Listbox(left, width=18, exportselection=False, activestyle="none")
-        self.macro_list.grid(row=0, column=0, columnspan=2, sticky="nsew")
+        macro_box = ttk.Frame(left)
+        macro_box.grid(row=0, column=0, columnspan=2, sticky="nsew")
+        macro_box.columnconfigure(0, weight=1)
+        macro_box.rowconfigure(0, weight=1)
+        self.macro_list = tk.Listbox(macro_box, width=18, exportselection=False, activestyle="none")
+        self.macro_list.grid(row=0, column=0, sticky="nsew")
+        macro_scroll = ttk.Scrollbar(macro_box, orient="vertical", command=self.macro_list.yview)
+        macro_scroll.grid(row=0, column=1, sticky="ns")
+        self.macro_list.configure(yscrollcommand=macro_scroll.set)
         self.macro_list.bind("<<ListboxSelect>>", lambda _event: self.select_macro())
         ttk.Button(left, text=tr("新增"), command=self.new_macro).grid(
             row=1, column=0, columnspan=2, sticky="ew", pady=(8, 0))
@@ -514,13 +407,15 @@ class MacroApp:
             width=4, command=self.toggle_language,
         ).grid(row=0, column=2, sticky="e")
         ttk.Label(status, text=tr("目前")).grid(row=1, column=0, sticky="nw", pady=(4, 0))
-        # Two fixed lines: status changes never resize or re-flow the window.
+        # Room for three lines (status, play warning, trigger note) is kept
+        # even when empty, so status changes never re-flow the window.
         self.status_label = ttk.Label(
             status, text=tr("就緒"), anchor="nw", justify="left",
             wraplength=self._px(430),
         )
         self.status_label.grid(row=1, column=1, columnspan=2, sticky="new", padx=(8, 0), pady=(4, 0))
-        status.rowconfigure(1, minsize=self._px(36))
+        line = tkfont.nametofont("TkDefaultFont").metrics("linespace")
+        status.rowconfigure(1, minsize=line * 3 + self._px(4))
         ttk.Label(
             status, foreground="#666666",
             text=tr("提示：Esc 可立即停止播放。使用前請確認遊戲與服務規範，使用後果由使用者自行負責。"),
@@ -530,9 +425,9 @@ class MacroApp:
         self.refresh_macro_list(self.settings.last_macro)
         self._render_connection()
 
-    def hide_to_tray(self):
-        """Hide the window but keep running; quit when no tray is available."""
-        if self.tray is None or not self.tray.show():
+    def hide_window(self):
+        """Close only the window; quit when S2P could not show it again."""
+        if not self._recallable():
             self.close()
             return
         self.root.withdraw()
@@ -542,13 +437,15 @@ class MacroApp:
             self._persist_settings()
             messagebox.showinfo(
                 APP_TITLE,
-                self.tr("S2P-Joystick-Macro 會在系統匣繼續執行，手把觸發仍然有效。\n"
-                        "在系統匣圖示按右鍵選「結束」才會完全關閉。"),
+                self.tr("視窗已關閉，S2P-Joystick-Macro 仍在背景執行，手把觸發仍然有效。\n"
+                        "要再開啟，請在 S2P 系統匣選單點工具名稱，或在擴充工具視窗按「開啟」；在擴充工具停用它就會結束。"),
             )
 
+    def _recallable(self):
+        """S2P can show the window again: it started this tool or is connected."""
+        return started_in_background() or self._connection_state[0] == "connected"
+
     def show_window(self):
-        if self.tray is not None:
-            self.tray.hide()
         self._hidden = False
         self.root.deiconify()  # also restores a minimized window (and keeps it maximized)
         self.root.lift()
@@ -568,17 +465,6 @@ class MacroApp:
                 self.close()  # S2P closed: stop playback, release input, quit
                 return
             self.show_window()
-        if self.tray is None:
-            return
-        while True:
-            action = self.tray.get_action()
-            if action is None:
-                return
-            if action == "show":
-                self.show_window()
-            elif action == "exit":
-                self.close()
-                return
 
     # -- status line (kept as source text so a language switch re-translates it) --
 
@@ -608,10 +494,20 @@ class MacroApp:
         self.settings.language = "en" if self.settings.language == "zh" else "zh"
         self.tr.language = self.settings.language
         self._persist_settings()
-        if self.tray is not None:
-            self.tray.update_labels(self.tr("顯示"), self.tr("結束"))
         self._shown_steps = []
         self.build()
+        self._fit_window()
+
+    def _fit_window(self):
+        """Give the window an explicit size so status changes never resize it.
+
+        Only grows (when a language switch needs more room); never shrinks.
+        """
+        root = self.root
+        root.update_idletasks()
+        width = max(root.winfo_width(), root.winfo_reqwidth())
+        height = max(root.winfo_height(), root.winfo_reqheight())
+        root.geometry(f"{width}x{height}")
 
     def _dialog(self, title):
         dialog = tk.Toplevel(self.root)
@@ -1421,9 +1317,6 @@ class MacroApp:
         finally:
             if self._trigger_monitor is not None:
                 self._trigger_monitor.stop()
-            if getattr(self, "tray", None) is not None:
-                self.tray.stop()
-                self.tray = None
             self.connection.stop()
             if self._tick_job is not None:
                 self.root.after_cancel(self._tick_job)
@@ -1443,7 +1336,10 @@ def enable_dpi_awareness():
 
 def main():
     requests = queue.SimpleQueue()
-    instance = SingleInstance(lambda: requests.put("show"))
+    # S2P disabling or removing the tool sets its quit event.
+    instance = SingleInstance(
+        lambda: requests.put("show"), INSTANCE_EVENT, on_quit=lambda: requests.put("exit"),
+    )
     if not instance.acquire():
         return  # the running copy shows its window instead
     try:

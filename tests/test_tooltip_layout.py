@@ -4,7 +4,7 @@ import unittest
 
 import _paths  # noqa: F401
 from s2p_macro.app import GAME_INPUT_HELP
-from s2p_macro.tooltip_layout import wrap_tooltip_text
+from s2p_ext.tooltip_layout import wrap_tooltip_text
 
 
 def measure(text):

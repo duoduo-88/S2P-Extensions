@@ -1,6 +1,6 @@
 # S2P-Extensions
 
-[English](README.md) · [使用手冊](manual/USER_GUIDE_zh-TW.md) · [S2P-Joystick-Macro](macro/README_zh-TW.md) · [開發擴充工具](docs/development_zh-TW.md) · [S2P-XInput-Lite](https://github.com/duoduo-88/S2P-XInput-Lite)
+[English](README.md) · [使用手冊](manual/USER_GUIDE_zh-TW.md) · [S2P-Joystick-Macro](macro/README_zh-TW.md) · [S2P-Sim-Hardware](sim/README_zh-TW.md) · [S2P-KBM-Macro](kbm/README_zh-TW.md) · [開發擴充工具](docs/development_zh-TW.md) · [S2P-XInput-Lite](https://github.com/duoduo-88/S2P-XInput-Lite)
 
 [S2P-XInput-Lite](https://github.com/duoduo-88/S2P-XInput-Lite) 的選用擴充工具集合。每個工具都是獨立程式，
 透過 S2P 的「擴充工具」介面（Windows Named Pipe，協定 v1）提交輸入或讀取控制器狀態；
@@ -8,9 +8,11 @@ S2P 仍是唯一的虛擬 XInput 手把輸出。S2P 不需要這些工具也能�
 
 | 目錄 | 內容 | 狀態 |
 |---|---|---|
-| `sdk/` | 共用 IPC Client（`s2p_ext`），只用標準函式庫 | 可用 |
-| `macro/` | S2P-Joystick-Macro：錄製、播放、編輯手把按鍵與搖桿操作 | 可用（v0.1.0） |
-| `manual/` | 共用使用手冊；各工具的手冊在各自資料夾內（`macro/manual/`） | 可用 |
+| `sdk/` | 共用 IPC Client（`s2p_ext`）、單一執行個體與「?」說明元件（`help_tip`），只用標準函式庫 | 可用 |
+| `macro/` | S2P-Joystick-Macro：錄製、播放、編輯手把按鍵與搖桿操作 | 可用（v0.2.0） |
+| `sim/` | S2P-Sim-Hardware：讓 S2P 的鍵盤／滑鼠映射改由 ESP32 的 USB 鍵盤與滑鼠送出 | 可用（v0.1.0，需要 S2P-XInput-Lite 0.8.4） |
+| `kbm/` | S2P-KBM-Macro：用手把按鍵經由 S2P 播放鍵盤／滑鼠巨集 | 可用（v0.1.0，需要 S2P-XInput-Lite 0.8.4） |
+| `manual/` | 共用使用手冊；各工具的手冊在各自資料夾內（`macro/manual/`、`sim/manual/`、`kbm/manual/`） | 可用 |
 | `docs/` | 開發文件 | 可用 |
 | `release/`、`scripts/` | 發佈 zip 內的說明文件、打包腳本與播放時間量測 | 可用 |
 | `tests/` | 單元測試與搭配 S2P 的整合測試 | 可用 |
@@ -30,7 +32,8 @@ powershell -ExecutionPolicy Bypass -File scripts\package_release.ps1
 
 會先跑測試、建置每個工具，再產生 `dist\S2P-Extensions-<VERSION>.zip`。zip 內只有一個 `S2P-Extensions\`
 資料夾，裡面是 `release/` 的使用說明，以及每個工具各自的子資料夾
-（例如 `S2P-Extensions\S2P-Joystick-Macro\S2P-Joystick-Macro.exe` 與它的說明）。發佈版本號寫在 `VERSION`。
+（例如 `S2P-Extensions\S2P-Joystick-Macro\S2P-Joystick-Macro.exe`、它需要的 `_internal\` 資料夾與說明）。
+每個工具都由 `scripts\build_tool.ps1` 建置成資料夾，各工具的 `build.ps1` 會呼叫它。發佈版本號寫在 `VERSION`。
 
 ## 測試
 

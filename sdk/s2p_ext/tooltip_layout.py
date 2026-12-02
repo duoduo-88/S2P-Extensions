@@ -1,7 +1,7 @@
 """Punctuation-aware wrapping for the "?" help text.
 
 Copied from S2P-XInput-Lite ``src/tooltip_layout.py`` (``wrap_tooltip_text``
-and its helpers) so the macro tool's help wraps Chinese text the same way as
+and its helpers) so the tools' help (``help_tip.HelpTip``) wraps Chinese text the same way as
 S2P's: numbers stay with their units and punctuation never starts a line.
 Keep the two copies in step.
 """

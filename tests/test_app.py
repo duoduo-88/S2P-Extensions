@@ -57,31 +57,6 @@ class FakeConnection:
         pass
 
 
-class FakeTray:
-    def __init__(self, app):
-        self.visible = False
-        self.actions = []
-        self.stopped = False
-
-    def start(self):
-        return True
-
-    def show(self):
-        self.visible = True
-        return True
-
-    def hide(self):
-        self.visible = False
-
-    def get_action(self):
-        return self.actions.pop(0) if self.actions else None
-
-    def update_labels(self, show_label, exit_label):
-        self.labels = (show_label, exit_label)
-
-    def stop(self):
-        self.stopped = True
-
 
 class MacroAppTests(unittest.TestCase):
     def setUp(self):
@@ -97,7 +72,7 @@ class MacroAppTests(unittest.TestCase):
         self.root.withdraw()
         self.stopped_connections = []
         self.app = app_module.MacroApp(
-            self.root, data_dir=self.data, connection_factory=FakeConnection, tray_factory=FakeTray,
+            self.root, data_dir=self.data, connection_factory=FakeConnection,
         )
         self.addCleanup(self._close)
 
@@ -360,28 +335,31 @@ class MacroAppTests(unittest.TestCase):
         self.assertIsNone(self.app._trigger_monitor)
         self.assertIn("Allow reading controller state", self.app.status_label.cget("text"))
 
-    def test_close_button_hides_to_tray_and_stays_connected(self):
+    def test_close_button_only_closes_the_window_and_stays_connected(self):
         with patch.object(app_module.messagebox, "showinfo") as hint:
-            self.app.hide_to_tray()
-            self.app.hide_to_tray()
-        hint.assert_called_once()  # the tray hint is shown only the first time
-        self.assertTrue(self.app.tray.visible)
+            self.app.hide_window()
+            self.app.hide_window()
+        hint.assert_called_once()  # the hint is shown only the first time
         self.assertEqual(self.root.state(), "withdrawn")
         self.assertIsNotNone(self.app.client)  # still connected to S2P
-        self.app.tray.actions.append("show")
+        self.app._show_requests.put("show")  # S2P's tray menu or Open
         self.pump(0.2)
-        self.assertFalse(self.app.tray.visible)
         self.assertNotEqual(self.root.state(), "withdrawn")
 
-    def test_started_by_s2p_goes_straight_to_the_tray(self):
+    def test_close_button_quits_when_s2p_could_not_show_it_again(self):
+        self.app._connection_state = ("connecting", "")
+        with patch.object(app_module, "started_in_background", return_value=False):
+            self.app.hide_window()
+        with self.assertRaises(tk.TclError):
+            self.root.winfo_exists() and self.root.state()
+
+    def test_started_by_s2p_stays_hidden(self):
         root = tk.Tk()
         app = app_module.MacroApp(
-            root, data_dir=self.data, connection_factory=FakeConnection,
-            tray_factory=FakeTray, start_hidden=True,
+            root, data_dir=self.data, connection_factory=FakeConnection, start_hidden=True,
         )
         self.addCleanup(lambda: root.winfo_exists() and app.close())
         self.assertEqual(root.state(), "withdrawn")
-        self.assertTrue(app.tray.visible)
         app.connection.start()
         self.assertIsNotNone(app.client)  # connects without a window
 
@@ -391,8 +369,7 @@ class MacroAppTests(unittest.TestCase):
         root = tk.Tk()
         with patch.object(app_module.MacroApp, "show_notice", return_value=True) as notice:
             app = app_module.MacroApp(
-                root, data_dir=data, connection_factory=FakeConnection,
-                tray_factory=FakeTray, start_hidden=True,
+                root, data_dir=data, connection_factory=FakeConnection, start_hidden=True,
             )
         self.addCleanup(lambda: root.winfo_exists() and app.close())
         notice.assert_called_once()
@@ -407,7 +384,7 @@ class MacroAppTests(unittest.TestCase):
 
     def test_second_launch_shows_the_hidden_window(self):
         with patch.object(app_module.messagebox, "showinfo"):
-            self.app.hide_to_tray()
+            self.app.hide_window()
         self.app._show_requests.put("show")  # what SingleInstance reports
         self.pump(0.2)
         self.assertNotEqual(self.root.state(), "withdrawn")
@@ -427,19 +404,15 @@ class MacroAppTests(unittest.TestCase):
         self.select("Buttons")
         self.app.start_playback()
         client = self.app.connection.client
-        tray = self.app.tray
         self.app.connection.on_host_exit()  # what the host watcher reports
         self.pump(0.2)
-        self.assertTrue(tray.stopped)
         self.assertGreaterEqual(client.released, 1)  # playback released its input
         with self.assertRaises(tk.TclError):
             self.root.winfo_exists() and self.root.state()
 
-    def test_tray_exit_really_quits(self):
-        tray = self.app.tray
-        tray.actions.append("exit")
+    def test_disabling_in_s2p_quits(self):
+        self.app._show_requests.put("exit")  # S2P set the tool's quit event
         self.pump(0.2)
-        self.assertTrue(tray.stopped)
         with self.assertRaises(tk.TclError):
             self.root.winfo_exists() and self.root.state()
 

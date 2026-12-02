@@ -163,6 +163,30 @@ class ExtensionClient:
     def get_controller(self):
         return self._exchange({"type": "get_controller"})
 
+    # Hardware keyboard/mouse (S2P-XInput-Lite 0.8.4+, needs "hardware_output").
+    # Refusals come back in the reply's "error" field; the session stays open.
+
+    def get_hardware_output(self):
+        return self._exchange({"type": "get_hardware_output"})
+
+    def set_hardware_output(self, enable):
+        """Route S2P's keyboard/mouse mappings through the ESP32 (or back)."""
+        return self._exchange({"type": "set_hardware_output", "enable": bool(enable)})
+
+    def set_bridge_hid(self, enable):
+        """Store the ESP32 firmware switch; it applies after the ESP32 restarts."""
+        return self._exchange({"type": "set_bridge_hid", "enable": bool(enable)})
+
+    def send_desktop_state(self, keys=(), mouse=()):
+        """Hold exactly these S2P keyboard keys and mouse buttons (needs
+        "desktop_input", S2P-XInput-Lite 0.8.4+).  Full state: an empty call
+        releases everything this tool holds."""
+        self._send({"type": "desktop_state", "keys": list(keys), "mouse": list(mouse)})
+
+    def get_desktop_mappings(self):
+        """Buttons the active profile maps to the keyboard or mouse."""
+        return self._exchange({"type": "get_desktop_mappings"}).get("buttons", [])
+
 
 class ProcessExitWatcher:
     """Call ``callback`` once when the process ``pid`` exits (Windows only).
@@ -320,7 +344,9 @@ class AutoConnection:
                 candidate.connect()
             except S2PError as exc:
                 self._report("rejected", exc.code)
-                delay = self._rejected_retry
+                # A missing permission is fixed by a click in S2P; notice it
+                # quickly. Other refusals retry slowly.
+                delay = self._retry if exc.code == "permission_denied" else self._rejected_retry
             except (OSError, ValueError, ConnectionError):
                 if self.state != "connecting":
                     self._report("connecting")

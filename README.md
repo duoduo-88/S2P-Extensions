@@ -1,6 +1,6 @@
 # S2P-Extensions
 
-[繁體中文](README_zh-TW.md) · [User Guide](manual/USER_GUIDE.md) · [S2P-Joystick-Macro](macro/README.md) · [Developing tools](docs/development.md) · [S2P-XInput-Lite](https://github.com/duoduo-88/S2P-XInput-Lite)
+[繁體中文](README_zh-TW.md) · [User Guide](manual/USER_GUIDE.md) · [S2P-Joystick-Macro](macro/README.md) · [S2P-Sim-Hardware](sim/README.md) · [S2P-KBM-Macro](kbm/README.md) · [Developing tools](docs/development.md) · [S2P-XInput-Lite](https://github.com/duoduo-88/S2P-XInput-Lite)
 
 Optional extension tools for [S2P-XInput-Lite](https://github.com/duoduo-88/S2P-XInput-Lite).
 Each tool is an independent program that submits input or reads controller
@@ -10,9 +10,11 @@ any of these tools.
 
 | Folder | Contents | Status |
 |---|---|---|
-| `sdk/` | Shared IPC client (`s2p_ext`), standard library only | Available |
-| `macro/` | S2P-Joystick-Macro: record, play back and edit controller button and stick input | Available (v0.1.0) |
-| `manual/` | Shared user guide; each tool's own guide is in its folder (`macro/manual/`) | Available |
+| `sdk/` | Shared IPC client (`s2p_ext`), single-instance helper and the "?" help (`help_tip`), standard library only | Available |
+| `macro/` | S2P-Joystick-Macro: record, play back and edit controller button and stick input | Available (v0.2.0) |
+| `sim/` | S2P-Sim-Hardware: send S2P's keyboard/mouse mappings through the ESP32's USB keyboard and mouse | Available (v0.1.0, needs S2P-XInput-Lite 0.8.4) |
+| `kbm/` | S2P-KBM-Macro: controller buttons play keyboard/mouse macros through S2P | Available (v0.1.0, needs S2P-XInput-Lite 0.8.4) |
+| `manual/` | Shared user guide; each tool's own guide is in its folder (`macro/manual/`, `sim/manual/`, `kbm/manual/`) | Available |
 | `docs/` | Developer documentation | Available |
 | `release/`, `scripts/` | Release zip READMEs, the packaging script and the playback timing measurement | Available |
 | `tests/` | Unit tests and integration tests against S2P | Available |
@@ -37,7 +39,9 @@ powershell -ExecutionPolicy Bypass -File scripts\package_release.ps1
 This runs the tests, builds every tool, and writes
 `dist\S2P-Extensions-<VERSION>.zip`. The zip holds one `S2P-Extensions\`
 folder with the user READMEs from `release/` and a subfolder per tool
-(`S2P-Extensions\S2P-Joystick-Macro\S2P-Joystick-Macro.exe` and its READMEs).
+(`S2P-Extensions\S2P-Joystick-Macro\S2P-Joystick-Macro.exe`, the `_internal\`
+folder it needs, and its READMEs). Each tool is built as a folder by
+`scripts\build_tool.ps1`, which the tool's `build.ps1` calls.
 The release version is in `VERSION`.
 
 ## Tests

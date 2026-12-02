@@ -62,10 +62,10 @@ EN = {
     "錄製搖桿": "Record sticks",
     "啟用手把觸發": "Controller trigger",
     "顯示": "Show",
-    "S2P-Joystick-Macro 會在系統匣繼續執行，手把觸發仍然有效。\n"
-    "在系統匣圖示按右鍵選「結束」才會完全關閉。": (
-        "S2P-Joystick-Macro keeps running in the notification area, and controller "
-        "triggers keep working.\nRight-click its icon there and choose Quit to close it."
+    "視窗已關閉，S2P-Joystick-Macro 仍在背景執行，手把觸發仍然有效。\n"
+    "要再開啟，請在 S2P 系統匣選單點工具名稱，或在擴充工具視窗按「開啟」；在擴充工具停用它就會結束。": (
+        "The window is closed, but S2P-Joystick-Macro keeps running in the background "
+        "and controller triggers keep working.\nTo show it again, click its name in S2P's tray menu or choose Open in S2P's Extensions window. Disable it there to quit."
     ),
     "觸發鍵": "Trigger",
     "未設定": "not set",

@@ -34,27 +34,34 @@ connection.stop()             # sends bye; S2P clears this tool's input
 | Topic | Rule |
 |---|---|
 | Identification | The user must add the tool's EXE to S2P's Extensions list. A tool started by S2P is identified by a one-time token in an environment variable. |
-| Permissions | `input` submits input (allowed by default in S2P); `read` reads controller state (off by default in S2P). |
+| Permissions | `input` submits input (allowed by default in S2P); `read` reads controller state; `hardware_output` switches S2P's keyboard/mouse output to the ESP32 (S2P 0.8.4+); `desktop_input` presses keys and mouse buttons through S2P (S2P 0.8.4+). All but `input` are off by default. S2P 0.8.4+ asks the user once about each declared permission they have not decided on, so declare only what the tool needs. |
 | Sticks | Declare the sticks you need exclusively in hello's `sticks`. If another tool already claims one, the connection is refused (`conflict`). |
 | Heartbeat | While holding input, send a message at least every 1000 ms, or S2P clears the input (the connection stays). |
 | Merging | Buttons are ORed, triggers take the larger value, and the physical stick has priority. |
 | Reading | `get_input` returns S2P's output from before extension input is merged, so a tool never reads back its own input. |
 | Errors | S2P closes the connection after replying with `error`; `AutoConnection` retries automatically. |
 | Background start | When S2P starts an enabled tool by itself, it sets `S2P_EXTENSION_BACKGROUND=1`; the tool should not show a window. |
-| Single instance | **Open** starts the tool again; the tool should bring back its existing window instead of starting a second copy. The new copy may take the foreground (S2P started it) but the running copy may not, so the new copy calls `AllowSetForegroundWindow` with the running copy's process id (which the running copy publishes, for example in named shared memory) before signalling it and then exits. The running copy shows the window even when it is minimized or hidden in the tray: restore it, bring it to the front and give it focus. Example: `macro/s2p_macro/single_instance.py` and `MacroApp.show_window`. |
+| Single instance | **Open** starts the tool again; the tool should bring back its existing window instead of starting a second copy. The new copy may take the foreground (S2P started it) but the running copy may not, so the new copy calls `AllowSetForegroundWindow` with the running copy's process id (which the running copy publishes, for example in named shared memory) before signalling it and then exits. The running copy shows the window even when it is minimized or hidden: restore it, bring it to the front and give it focus. Use the shared `s2p_ext.single_instance.SingleInstance` (see `MacroApp.show_window`). |
+| Help | For a "?" next to a setting, use `s2p_ext.help_tip.HelpTip(parent, text)` and pack its `label`. It shows the text while hovered, wrapped like S2P's own help so Chinese punctuation and numbers with units never split. |
+| Closing | Do not add a notification area icon: S2P's notification area menu lists every enabled tool. X closes only the window and the tool keeps running, unless S2P could not show it again (it did not start the tool and is not connected); then X quits. Pass `on_quit` to `SingleInstance`: S2P-XInput-Lite 0.8.4+ sets the event named by `quit_event_name()` when the user disables or removes the tool, and the tool quits. |
 | Update check (required) | Ship `<EXE name>.s2p.json` next to the EXE with the tool's `name`, `version` and an HTTPS `update_url`, so S2P's **Check for Updates** can find newer versions. Format: [Tool manifest and updates](https://github.com/duoduo-88/S2P-XInput-Lite/blob/v0.8.2/docs/extensions-ipc.md#tool-manifest-and-updates). |
 | Closing with S2P | `welcome` carries `host_pid`, the S2P window process. Pass `on_host_exit` to `AutoConnection` (it uses `ProcessExitWatcher`) and quit when it fires. A connection restart keeps that process, so it does not fire. |
 
 ## Releasing
 
-- Develop in Python and package a single EXE with PyInstaller (example:
-  `macro/build.ps1`).
+- Develop in Python and package the tool as a folder with PyInstaller
+  (onedir: `<Tool>.exe` next to `_internal\`). A one-file EXE is misjudged
+  by antivirus software more often. Give the tool a `build.ps1` that calls
+  `scripts/build_tool.ps1` with its name, folder and package (example:
+  `macro/build.ps1`). The script builds in `build\<Tool>\` and replaces only
+  the EXE and `_internal\` in `dist\<Tool>\`, so test data kept there
+  survives, and it refuses to build while the tool runs.
 - Add the tool to the `$tools` list in `scripts/package_release.ps1` so it
   gets its own folder inside the release zip's `S2P-Extensions\` folder. Its
-  build output goes to `dist\<Tool>\` with `<Tool>.exe`, `README.md` and
-  `README_zh-TW.md`; also list it in `release/README*.md`.
-- Write the manifest from the tool's version at build time (example:
-  `scripts/tool_manifest.py manifest` in `macro/build.ps1`) and copy it into
+  build output goes to `dist\<Tool>\` with `<Tool>.exe`, `_internal\`,
+  `README.md` and `README_zh-TW.md`; also list it in `release/README*.md`.
+- Write the manifest from the tool's version at build time
+  (`scripts/build_tool.ps1` runs `scripts/tool_manifest.py manifest`) and copy it into
   the tool's zip folder. `scripts/package_release.ps1` then writes
   `dist\s2p-extensions-updates.json` listing every tool; attach it to each
   GitHub release next to the zip, because every manifest's `update_url`

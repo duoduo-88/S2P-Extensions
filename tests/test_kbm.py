@@ -1,0 +1,300 @@
+"""S2P-KBM-Macro: model, recorder, player, triggers and a Tk smoke test."""
+
+import gc
+import re
+import tempfile
+import threading
+import time
+import tkinter as tk
+import unittest
+from pathlib import Path
+
+import _paths  # noqa: F401
+from s2p_kbm import app as app_module
+from s2p_kbm.engine import KeyboardMouseRecorder, MacroPlayer, TriggerMonitor
+from s2p_kbm.i18n import EN, NOTICE
+from s2p_kbm.keys import KEY_ORDER, VK_TO_KEY, parse_keys
+from s2p_kbm.model import Macro, MacroFormatError, MacroLibrary, Step, events_to_steps
+from s2p_kbm.settings import AppSettings
+
+
+class Clock:
+    def __init__(self):
+        self.now = 10.0
+
+    def __call__(self):
+        return self.now
+
+
+class KeyAndModelTests(unittest.TestCase):
+    def test_keys_parse_in_display_order(self):
+        self.assertEqual(parse_keys("c+ctrl"), ("CTRL", "C"))
+        self.assertEqual(parse_keys(""), ())
+        with self.assertRaises(ValueError):
+            parse_keys("CTRL+SEMICOLON")
+
+    def test_recordable_keys_are_all_sendable(self):
+        self.assertTrue(set(VK_TO_KEY.values()) <= set(KEY_ORDER))
+
+    def test_step_validation_and_round_trip(self):
+        step = Step(50, ("c", "ctrl"), ("right", "left"))
+        self.assertEqual((step.keys, step.mouse), (("CTRL", "C"), ("LEFT", "RIGHT")))
+        self.assertEqual(Step.from_dict(step.to_dict()), step)
+        for bad in ({"duration_ms": 0}, {"duration_ms": 10, "keys": ["NOPE"]},
+                    {"duration_ms": 10, "mouse": ["WHEEL"]}, {"duration_ms": 10, "keys": "A"}):
+            with self.subTest(bad=bad), self.assertRaises(MacroFormatError):
+                Step.from_dict(bad)
+
+    def test_macro_files(self):
+        with tempfile.TemporaryDirectory() as folder:
+            library = MacroLibrary(folder)
+            macro = Macro("Copy", [Step(30, ("CTRL", "C"))], trigger=("ZR", "C"), trigger_mode="hold")
+            library.save(macro)
+            self.assertEqual(library.load("Copy"), macro)
+            self.assertEqual(library.trigger_settings(), {"Copy": (("ZR", "C"), "hold")})
+            library.rename("Copy", "Copy 2")
+            self.assertEqual(library.names(), ["Copy 2"])
+            Path(folder, "bad.json").write_text("{", encoding="utf-8")
+            self.assertEqual(library.names(), ["Copy 2"])  # a broken file is skipped
+            with self.assertRaises(MacroFormatError):
+                Macro.from_dict({"format": "s2p-macro", "version": 1, "name": "x", "steps": []})
+
+    def test_events_to_steps_merges_and_drops_trailing_release(self):
+        events = [(0.0, ("A",), ()), (0.1, ("A",), ()), (0.2, (), ()), (0.25, (), ("LEFT",)),
+                  (0.3, (), ())]
+        steps = events_to_steps(events, 0.4)
+        self.assertEqual([(s.duration_ms, s.keys, s.mouse) for s in steps],
+                         [(200, ("A",), ()), (50, (), ()), (50, (), ("LEFT",))])
+
+
+class RecorderTests(unittest.TestCase):
+    def test_records_real_input_only(self):
+        clock = Clock()
+        recorder = KeyboardMouseRecorder(ignore_point=lambda x, y: x < 0, clock=clock)
+        recorder.key(0x41, True, injected=True)       # software: ignored
+        recorder.key(0xA2, True)                        # left Ctrl
+        clock.now += 0.05
+        recorder.key(0x43, True)                        # C
+        recorder.key(0x43, True)                        # Windows key repeat: no change
+        clock.now += 0.1
+        recorder.key(0x43, False)
+        clock.now += 0.01
+        recorder.key(0xA2, False)
+        recorder.mouse("LEFT", True, -5, 0)             # on the tool's own window
+        recorder.mouse("LEFT", False, 50, 50)           # its release is skipped too
+        recorder.key(0xBA, True)                        # ';' cannot be sent by S2P
+        clock.now += 0.02
+        recorder.mouse("RIGHT", True, 10, 10)
+        clock.now += 0.03
+        recorder.mouse("RIGHT", False, 10, 10)
+        recorder.key(0x1B, True)                        # Esc ends, not recorded
+        self.assertTrue(recorder.stop_requested.is_set())
+        steps = recorder.finish()
+        self.assertEqual([(s.duration_ms, s.keys, s.mouse) for s in steps], [
+            (50, ("CTRL",), ()), (100, ("CTRL", "C"), ()), (10, ("CTRL",), ()), (20, (), ()),
+            (30, (), ("RIGHT",)),
+        ])
+        self.assertEqual(recorder.skipped, {0xBA})
+
+    def test_release_before_any_press_is_not_a_step(self):
+        recorder = KeyboardMouseRecorder()
+        recorder.key(0x41, False)
+        self.assertEqual(recorder.change_count, 0)
+
+
+class PlayerTests(unittest.TestCase):
+    def test_plays_steps_and_always_releases(self):
+        sent, released, done = [], [], threading.Event()
+        player = MacroPlayer(lambda keys, mouse: sent.append((keys, mouse)), lambda: released.append(1))
+        player.play([Step(20, ("CTRL", "C")), Step(10, (), ("LEFT",))], loops=2, loop_gap_ms=5,
+                    on_finished=lambda completed, error: done.set())
+        self.assertTrue(done.wait(2))
+        self.assertEqual(sent[0], (("CTRL", "C"), ()))
+        self.assertIn(((), ()), sent)                       # the gap between repeats
+        self.assertEqual(sent.count((("CTRL", "C"), ())), 2)
+        self.assertEqual(released, [1])
+
+    def test_hold_mode_repeats_until_stopped(self):
+        sent = []
+        player = MacroPlayer(lambda keys, mouse: sent.append(keys), lambda: None)
+        player.play([Step(5, ("A",))], loops=0, loop_gap_ms=5)
+        time.sleep(0.2)
+        player.stop()
+        self.assertFalse(player.running)
+        self.assertGreater(sent.count(("A",)), 3)
+
+    def test_failure_is_reported_and_released(self):
+        released, result = [], []
+
+        def broken(keys, mouse):
+            raise ConnectionError("gone")
+
+        player = MacroPlayer(broken, lambda: released.append(1))
+        done = threading.Event()
+        player.play([Step(5, ("A",))], on_finished=lambda c, e: (result.append(e), done.set()))
+        self.assertTrue(done.wait(2))
+        self.assertIsInstance(result[0], ConnectionError)
+        self.assertEqual(released, [1])
+
+
+class TriggerTests(unittest.TestCase):
+    def test_uses_switch_buttons_and_largest_combination(self):
+        monitor = TriggerMonitor(dict, lambda *args: None)
+        monitor.set_triggers({"one": ("ZR",), "two": ("ZR", "C")})
+        self.assertEqual(monitor.process({"frame": 1, "buttons": ["A"], "switch_buttons": []}), [])
+        self.assertEqual(monitor.process({"frame": 2, "switch_buttons": ["ZR", "C"]}),
+                         [("press", "two")])
+        self.assertEqual(monitor.process({"frame": 2, "switch_buttons": []}), [])  # same frame
+        self.assertEqual(monitor.process({"frame": 3, "switch_buttons": []}),
+                         [("release", "one"), ("release", "two")])
+
+
+class TextTests(unittest.TestCase):
+    def test_every_shown_string_has_an_english_translation(self):
+        source = Path(app_module.__file__).read_text(encoding="utf-8")
+        texts = set(re.findall(r'tr\("([^"]+)"\)', source))
+        texts |= set(re.findall(r'_set_status\(\s*"([^"]+)"', source))
+        texts |= set(app_module.REJECT_REASON.values()) | set(app_module.MOUSE_LABEL.values())
+        texts.add(app_module.GAME_INPUT_HELP)
+        texts |= {"有 {skipped} 個按鍵 S2P 無法送出，已略過。",
+                  "按一下：播放一次，播放中再按一次停止", "按住時重複：按住時不停重複播放，放開立即停止"}
+        missing = sorted(text for text in texts if text not in EN and text != "#")
+        self.assertEqual(missing, [])
+        self.assertEqual(len(NOTICE["zh"]["items"]), len(NOTICE["en"]["items"]))
+
+    def test_settings_bad_values(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "settings.json"
+            path.write_text('{"language": "xx", "loop_gap_ms": 99999, "triggers_enabled": "no"}',
+                            encoding="utf-8")
+            settings = AppSettings.load(path)
+            self.assertEqual((settings.language, settings.loop_gap_ms, settings.triggers_enabled),
+                             ("zh", 5000, True))
+
+
+class FakeClient:
+    connected = True
+
+    def __init__(self):
+        self.granted = {"read", "desktop_input"}
+        self.states = []
+        self.frames = []
+
+    def send_desktop_state(self, keys=(), mouse=()):
+        self.states.append((tuple(keys), tuple(mouse)))
+
+    def get_input(self):
+        return self.frames.pop(0) if self.frames else {"frame": 0}
+
+
+class FakeConnection:
+    def __init__(self, factory, on_change, on_host_exit=None):
+        self.on_change = on_change
+        self.client = FakeClient()
+        self.stopped = False
+
+    def start(self):
+        self.on_change("connected", "")
+
+    def stop(self):
+        self.stopped = True
+
+
+
+class FakeRecorder(KeyboardMouseRecorder):
+    def start(self):
+        pass  # the test feeds events directly
+
+    def stop(self):
+        pass
+
+
+class AppTests(unittest.TestCase):
+    def setUp(self):
+        try:
+            self.root = tk.Tk()
+        except tk.TclError as exc:
+            self.skipTest(f"Tk unavailable: {exc}")
+        self.root.withdraw()
+        self.folder = tempfile.TemporaryDirectory()
+        self.addCleanup(self.folder.cleanup)
+        AppSettings(notice_accepted=True, tray_hint_shown=True).save(Path(self.folder.name) / "settings.json")
+        MacroLibrary(Path(self.folder.name) / "kbm_macros").save(
+            Macro("Copy", [Step(20, ("CTRL", "C"))], trigger=("ZR",), trigger_mode="press"))
+        self.app = app_module.KbmApp(
+            self.root, data_dir=self.folder.name, connection_factory=FakeConnection,
+            recorder_factory=FakeRecorder, start_hidden=False,
+        )
+
+    def tearDown(self):
+        try:
+            self.root.destroy()
+        except tk.TclError:
+            pass
+        gc.collect()
+
+    def wait_until(self, condition, seconds=2.0):
+        deadline = time.monotonic() + seconds
+        while not condition() and time.monotonic() < deadline:
+            self.root.update()
+            time.sleep(0.01)
+        return condition()
+
+    def test_controller_trigger_plays_through_s2p(self):
+        app = self.app
+        self.assertEqual(app.root.title(), "S2P-KBM-Macro v0.1.0")
+        client = app.connection.client
+        client.frames = [{"frame": 1, "switch_buttons": []}, {"frame": 2, "switch_buttons": ["ZR"]}]
+        app._tick()
+        self.assertTrue(self.wait_until(lambda: (("CTRL", "C"), ()) in client.states))
+        self.assertTrue(self.wait_until(lambda: client.states[-1] == ((), ())))  # released at the end
+
+    def test_recording_replaces_the_steps(self):
+        app = self.app
+        app.macro_list.selection_set(0)
+        app.select_macro()
+        app.start_recording()
+        recorder = app.recorder
+        recorder.key(0x41, True)
+        time.sleep(0.02)
+        recorder.key(0x41, False)
+        recorder.key(0x1B, True)  # Esc
+        app._tick()
+        self.assertIsNone(app.recorder)
+        self.assertEqual([step.keys for step in app.library.load("Copy").steps], [("A",)])
+        self.assertIn("錄製完成", app.status_label.cget("text"))
+
+    def test_steps_shorter_than_the_game_input_rate_are_marked(self):
+        app = self.app
+        app.macro_list.selection_set(0)
+        app.select_macro()
+        self.assertEqual(app.settings.game_input_hz, 60)
+        self.assertEqual(app.tree.item("0", "tags"), ("short",))  # 20 ms < 33 ms
+        self.assertEqual(app.short_label.cget("text"), "橘色 1 步：短於 33 ms")
+        self.assertIn("{limits}", app_module.GAME_INPUT_HELP)
+        self.assertIn("30 Hz 為 66 ms", app.rate_help.text)
+        app.set_game_input_rate(144)
+        self.assertEqual(app.tree.item("0", "tags"), "")
+        self.assertEqual(app.short_label.cget("text"), "")
+        self.assertEqual(AppSettings.load(Path(self.folder.name) / "settings.json").game_input_hz, 144)
+        app.gap_var.set("10")  # typing updates the note before it is saved
+        self.assertEqual(app.short_label.cget("text"), "重複間隔：短於 16 ms")
+        app.gap_var.set("0")  # no gap at all is not a short gap
+        self.assertEqual(app.short_label.cget("text"), "")
+
+    def test_window_size_stays_fixed_and_language_switches(self):
+        app = self.app
+        app.root.deiconify()
+        app.root.update()
+        size = (app.root.winfo_width(), app.root.winfo_height())
+        app._set_status("播放中斷：{error}", error="x" * 300)
+        app._render()
+        app.toggle_language()
+        app._render()
+        app.root.update()
+        self.assertEqual((app.root.winfo_width(), app.root.winfo_height()), size)
+        self.assertIn("Connected to S2P", app.connection_label.cget("text"))
+
+
+if __name__ == "__main__":
+    unittest.main()

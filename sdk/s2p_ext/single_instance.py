@@ -1,25 +1,47 @@
-"""One S2P-Joystick-Macro per user session.
+"""One copy of an S2P-Extensions tool per user session.
 
 A second launch (double-clicking the EXE again, or "Open" in S2P) signals the
-running copy to show its window and exits; the running copy may be hidden in
-the notification area while it keeps serving controller triggers.
+running copy to show its window and exits; the running copy may be hidden
+while it keeps serving controller triggers.
+
+The running copy can also wait on S2P's quit event for its own path: S2P sets
+it when the user disables or removes the tool in its Extensions window.
 """
 
 from __future__ import annotations
 
 import ctypes
+import hashlib
 import mmap
 import os
 import struct
 import sys
 import threading
 
-EVENT_NAME = "Local\\S2P-Joystick-Macro.Show"
 PID_SUFFIX = ".Pid"  # named memory holding the running copy's process id
 ERROR_ALREADY_EXISTS = 183
 WAIT_OBJECT_0 = 0
 ASFW_ANY = 0xFFFFFFFF
 _PID = struct.Struct("<I")
+# Must match S2P-XInput-Lite's extension_bridge.tool_quit_event_name().
+QUIT_EVENT_PREFIX = "Local\\S2P-XInput-Lite.Extension.Quit."
+
+
+def tool_path():
+    """This tool's path as S2P lists it: the EXE, or the script in development."""
+    if getattr(sys, "frozen", False):
+        return sys.executable
+    return sys.argv[0] if sys.argv and sys.argv[0] else sys.executable
+
+
+def quit_event_name(path=None):
+    """The event S2P sets to ask the tool at ``path`` (default: this one) to quit."""
+    path = tool_path() if path is None else path
+    try:
+        normalized = os.path.normcase(os.path.abspath(str(path)))
+    except (OSError, ValueError):
+        normalized = str(path)
+    return QUIT_EVENT_PREFIX + hashlib.sha256(normalized.encode("utf-8")).hexdigest()[:16]
 
 
 def _pid_memory(name):
@@ -46,10 +68,17 @@ def allow_foreground_handoff(pid):
 
 
 class SingleInstance:
-    def __init__(self, on_show, name=EVENT_NAME):
+    def __init__(self, on_show, name, on_quit=None, quit_name=None):
+        """``name``: a per-tool event name such as ``Local\\<Tool>.Show``.
+
+        ``on_quit`` runs (on a background thread) when S2P asks the tool to
+        quit; ``quit_name`` defaults to :func:`quit_event_name` for this tool."""
         self._on_show = on_show
+        self._on_quit = on_quit
+        self._quit_name = quit_name
         self._name = name
         self._event = None
+        self._quit_event = None
         self._stop = None
         self._thread = None
         self._pid_memory = None
@@ -80,8 +109,12 @@ class SingleInstance:
             return False
         self._event = event
         self._publish_pid()
+        if self._on_quit is not None:
+            self._quit_event = kernel32.CreateEventW(
+                None, False, False, self._quit_name or quit_event_name(),
+            ) or None
         self._stop = kernel32.CreateEventW(None, True, False, None)
-        self._thread = threading.Thread(target=self._watch, name="S2P-MacroInstance", daemon=True)
+        self._thread = threading.Thread(target=self._watch, name="S2P-ExtensionInstance", daemon=True)
         self._thread.start()
         return True
 
@@ -105,12 +138,17 @@ class SingleInstance:
             memory.close()
 
     def _watch(self):
-        handles = (ctypes.c_void_p * 2)(self._event, self._stop)
+        # The stop event comes last, so it never starves "show" or "quit".
+        events = [self._event] + ([self._quit_event] if self._quit_event else []) + [self._stop]
+        handles = (ctypes.c_void_p * len(events))(*events)
         while True:
-            result = self._kernel32.WaitForMultipleObjects(2, handles, False, 0xFFFFFFFF)
-            if result != WAIT_OBJECT_0:
+            result = self._kernel32.WaitForMultipleObjects(len(events), handles, False, 0xFFFFFFFF)
+            if result == WAIT_OBJECT_0:
+                self._on_show()
+            elif self._quit_event and result == WAIT_OBJECT_0 + 1:
+                self._on_quit()
+            else:
                 return
-            self._on_show()
 
     def release(self):
         if self._stop:
@@ -122,6 +160,9 @@ class SingleInstance:
         if self._event:
             self._kernel32.CloseHandle(self._event)
             self._event = None
+        if self._quit_event:
+            self._kernel32.CloseHandle(self._quit_event)
+            self._quit_event = None
         if self._pid_memory is not None:
             self._pid_memory.close()
             self._pid_memory = None

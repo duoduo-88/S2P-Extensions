@@ -3,7 +3,9 @@
 #   S2P-Extensions-<Version>.zip
 #   └─ S2P-Extensions\
 #      ├─ LICENSE, README.md, README_zh-TW.md
-#      └─ <Tool>\<Tool>.exe, <Tool>.s2p.json, README.md, README_zh-TW.md
+#      └─ <Tool>\<Tool>.exe, _internal\, <Tool>.s2p.json, README.md, README_zh-TW.md
+#
+# Each tool is a folder (PyInstaller onedir): the EXE needs _internal\ next to it.
 #
 # It also writes dist\s2p-extensions-updates.json, the update feed that S2P
 # reads for Check for Updates.  Attach it to the GitHub release together with
@@ -24,6 +26,8 @@ $repo = Split-Path -Parent $PSScriptRoot
 # Add a line here for each new tool: its folder under dist\ and its build script.
 $tools = @(
     @{ Name = "S2P-Joystick-Macro"; Build = "macro\build.ps1" }
+    @{ Name = "S2P-Sim-Hardware"; Build = "sim\build.ps1" }
+    @{ Name = "S2P-KBM-Macro"; Build = "kbm\build.ps1" }
 )
 
 if (-not $Version) {
@@ -55,6 +59,10 @@ foreach ($tool in $tools) {
     foreach ($file in @("$($tool.Name).exe", "$($tool.Name).s2p.json", "README.md", "README_zh-TW.md")) {
         Copy-Item -LiteralPath (Join-Path $built $file) -Destination $target
     }
+    # The runtime folder only: data a tool keeps in dist\<Tool>\ stays out of the zip.
+    $internal = Join-Path $built "_internal"
+    if (-not (Test-Path -LiteralPath $internal -PathType Container)) { throw "Missing $internal" }
+    Copy-Item -LiteralPath $internal -Destination $target -Recurse
 }
 
 $feed = Join-Path $repo "dist\s2p-extensions-updates.json"
