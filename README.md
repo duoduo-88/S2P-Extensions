@@ -11,7 +11,7 @@ any of these tools.
 | Folder | Contents | Status |
 |---|---|---|
 | `sdk/` | Shared IPC client (`s2p_ext`), single-instance helper and the "?" help (`help_tip`), standard library only | Available |
-| `macro/` | S2P-Joystick-Macro: record, play back and edit controller button and stick input | Available (v0.1.0) |
+| `macro/` | S2P-Joystick-Macro: record, play back and edit controller button and stick input | Available (v0.2.0) |
 | `sim/` | S2P-Sim-Hardware: send S2P's keyboard/mouse mappings through the ESP32's USB keyboard and mouse | Available (v0.1.0, needs S2P-XInput-Lite 0.8.4) |
 | `kbm/` | S2P-KBM-Macro: controller buttons play keyboard/mouse macros through S2P | Available (v0.1.0, needs S2P-XInput-Lite 0.8.4) |
 | `manual/` | Shared user guide; each tool's own guide is in its folder (`macro/manual/`, `sim/manual/`, `kbm/manual/`) | Available |

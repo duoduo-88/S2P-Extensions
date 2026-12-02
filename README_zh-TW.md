@@ -9,7 +9,7 @@ S2P 仍是唯一的虛擬 XInput 手把輸出。S2P 不需要這些工具也能�
 | 目錄 | 內容 | 狀態 |
 |---|---|---|
 | `sdk/` | 共用 IPC Client（`s2p_ext`）、單一執行個體與「?」說明元件（`help_tip`），只用標準函式庫 | 可用 |
-| `macro/` | S2P-Joystick-Macro：錄製、播放、編輯手把按鍵與搖桿操作 | 可用（v0.1.0） |
+| `macro/` | S2P-Joystick-Macro：錄製、播放、編輯手把按鍵與搖桿操作 | 可用（v0.2.0） |
 | `sim/` | S2P-Sim-Hardware：讓 S2P 的鍵盤／滑鼠映射改由 ESP32 的 USB 鍵盤與滑鼠送出 | 可用（v0.1.0，需要 S2P-XInput-Lite 0.8.4） |
 | `kbm/` | S2P-KBM-Macro：用手把按鍵經由 S2P 播放鍵盤／滑鼠巨集 | 可用（v0.1.0，需要 S2P-XInput-Lite 0.8.4） |
 | `manual/` | 共用使用手冊；各工具的手冊在各自資料夾內（`macro/manual/`、`sim/manual/`、`kbm/manual/`） | 可用 |
