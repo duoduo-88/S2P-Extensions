@@ -4,3 +4,6 @@ build/
 dist/
 macro/settings.json
 macro/macros/
+sim/settings.json
+kbm/settings.json
+kbm/kbm_macros/

@@ -32,7 +32,9 @@ class AppSettings:
     loop_gap_ms: int = 50
     record_sticks: bool = False
     trigger_enabled: bool = True
-    tray_hint_shown: bool = False
+    # 0.1.0 kept "tray_hint_shown" for its tray hint; the close hint that
+    # replaced it has its own key, so upgraders see the new hint once.
+    close_hint_shown: bool = False
     last_macro: str = ""
     game_input_hz: int = DEFAULT_GAME_INPUT_HZ
 

@@ -134,6 +134,30 @@ class SyncTests(unittest.TestCase):
         sync.step()
         self.assertEqual(sync.snapshot().notice, "in_use")
 
+    def test_transport_failure_is_not_switched_straight_back_on(self):
+        client = FakeClient()
+        sync = HardwareSync(lambda: client, wanted=True)
+        sync.step()
+        self.assertTrue(sync.snapshot().status["owned"])
+        # S2P could not send to the ESP32 and went back to injected output.
+        client.state.update(active=False, owned=False, reason="transport_failed")
+        sync.step()
+        sync.step()
+        self.assertEqual(client.calls.count(("set", True)), 1)
+        self.assertTrue(sync.snapshot().paused)
+        line, reason = app_module.output_text(sync.snapshot().status, True, sync.snapshot().paused)
+        self.assertEqual(reason, app_module.PAUSED_REASON)
+        sync.set_wanted(True)  # ticking the box again retries
+        sync.step()
+        self.assertEqual(client.calls.count(("set", True)), 2)
+        self.assertFalse(sync.snapshot().paused)
+
+    def test_an_old_failure_reason_does_not_block_the_first_switch(self):
+        client = FakeClient(state=status(reason="transport_failed"))
+        sync = HardwareSync(lambda: client, wanted=True)
+        sync.step()
+        self.assertIn(("set", True), client.calls)
+
     def test_stop_hands_the_output_back(self):
         client = FakeClient()
         sync = HardwareSync(lambda: client)
@@ -167,7 +191,8 @@ class TextTests(unittest.TestCase):
 
     def test_every_shown_string_has_an_english_translation(self):
         texts = [*app_module.REJECT_REASON.values(), *app_module.REASON.values(),
-                 *app_module.ROUTE_LABEL.values(), app_module.TIMEOUT_RELEASE_HELP]
+                 *app_module.ROUTE_LABEL.values(), app_module.TIMEOUT_RELEASE_HELP,
+                 app_module.PAUSED_REASON]
         source = Path(app_module.__file__).read_text(encoding="utf-8")
         texts += re.findall(r'tr\("([^"]+)"\)', source)
         for text in texts:

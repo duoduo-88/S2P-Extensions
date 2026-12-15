@@ -432,8 +432,8 @@ class MacroApp:
             return
         self.root.withdraw()
         self._hidden = True
-        if not self.settings.tray_hint_shown:
-            self.settings.tray_hint_shown = True
+        if not self.settings.close_hint_shown:
+            self.settings.close_hint_shown = True
             self._persist_settings()
             messagebox.showinfo(
                 APP_TITLE,

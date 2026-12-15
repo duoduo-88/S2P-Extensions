@@ -346,6 +346,14 @@ class MacroAppTests(unittest.TestCase):
         self.pump(0.2)
         self.assertNotEqual(self.root.state(), "withdrawn")
 
+    def test_close_hint_shows_once_after_upgrading_from_the_tray_version(self):
+        path = self.data / "settings.json"
+        path.write_text('{"notice_accepted": true, "tray_hint_shown": true}', encoding="utf-8")
+        self.app.settings = AppSettings.load(path)  # what 0.1.0 left behind
+        with patch.object(app_module.messagebox, "showinfo") as hint:
+            self.app.hide_window()
+        hint.assert_called_once()
+
     def test_close_button_quits_when_s2p_could_not_show_it_again(self):
         self.app._connection_state = ("connecting", "")
         with patch.object(app_module, "started_in_background", return_value=False):

@@ -5,7 +5,7 @@ import unittest
 
 import _paths  # noqa: F401
 
-from s2p_ext import AutoConnection, ProcessExitWatcher
+from s2p_ext import AutoConnection, ProcessExitWatcher, S2PError
 
 
 class HostWatcherTests(unittest.TestCase):
@@ -31,6 +31,33 @@ class HostWatcherTests(unittest.TestCase):
         self.assertTrue(watcher.start())
         watcher.stop()
         self.assertFalse(fired.wait(0.2))
+
+
+
+class RejectionRetryTests(unittest.TestCase):
+    def count_attempts(self, code, seconds=0.6):
+        attempts = []
+
+        class Refused:
+            def connect(self):
+                attempts.append(code)
+                raise S2PError(code)
+
+        connection = AutoConnection(Refused, retry_seconds=0.01, rejected_retry_seconds=0.25)
+        connection.PERMISSION_FAST_SECONDS = 0.1
+        connection.start()
+        threading.Event().wait(seconds)
+        connection.stop()
+        return len(attempts)
+
+    def test_missing_permission_is_retried_quickly_only_for_a_while(self):
+        # About 10 quick tries in the first 0.1 s, then one every 0.25 s; an
+        # endless quick retry would make about 60.
+        self.assertLess(self.count_attempts("permission_denied"), 30)
+        self.assertGreater(self.count_attempts("permission_denied"), 3)
+
+    def test_other_refusals_retry_slowly(self):
+        self.assertLessEqual(self.count_attempts("unauthorized"), 4)
 
 
 if __name__ == "__main__":
