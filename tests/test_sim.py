@@ -152,6 +152,50 @@ class SyncTests(unittest.TestCase):
         self.assertEqual(client.calls.count(("set", True)), 2)
         self.assertFalse(sync.snapshot().paused)
 
+    def test_a_keepalive_failure_pauses_too(self):
+        client = FakeClient()
+        sync = HardwareSync(lambda: client, wanted=True)
+        sync.step()
+        client.state.update(active=False, owned=False, reason="keepalive_failed")
+        sync.step()
+        self.assertTrue(sync.snapshot().paused)
+        self.assertEqual(client.calls.count(("set", True)), 1)
+
+    def test_a_new_s2p_session_switches_the_output_back_on(self):
+        for gap in (True, False):  # with or without a pass while disconnected
+            with self.subTest(gap=gap):
+                clients = [FakeClient()]
+                sync = HardwareSync(lambda: clients[0], wanted=True)
+                sync.step()
+                clients[0].state.update(active=False, owned=False, reason="transport_failed")
+                sync.step()
+                self.assertTrue(sync.snapshot().paused)
+                if gap:
+                    clients[0] = None
+                    sync.step()
+                clients[0] = FakeClient()  # ESP32 replugged, Restart clicked
+                sync.step()
+                self.assertFalse(sync.snapshot().paused)
+                self.assertTrue(sync.snapshot().status["active"])
+
+    def test_a_choice_made_during_the_status_request_is_not_lost(self):
+        client = FakeClient()
+        sync = HardwareSync(lambda: client, wanted=True)
+        sync.step()
+        client.state.update(active=False, owned=False, reason="transport_failed")
+        ask = client.get_hardware_output
+
+        def slow():
+            reply = ask()
+            sync.set_wanted(False)
+            sync.set_wanted(True)  # the user ticks the box while S2P answers
+            return reply
+
+        client.get_hardware_output = slow
+        sync.step()
+        self.assertFalse(sync.snapshot().paused)
+        self.assertEqual(client.calls.count(("set", True)), 2)
+
     def test_an_old_failure_reason_does_not_block_the_first_switch(self):
         client = FakeClient(state=status(reason="transport_failed"))
         sync = HardwareSync(lambda: client, wanted=True)
@@ -188,6 +232,14 @@ class TextTests(unittest.TestCase):
         self.assertEqual(app_module.output_text({"reason": "no_esp32", "available": False}, True)[1],
                          "目前不是 ESP32 橋接連線")
         self.assertEqual(app_module.output_text(None, False)[0], "等待 S2P-XInput-Lite…")
+
+    def test_the_retry_hint_does_not_hide_another_problem(self):
+        text = lambda **values: app_module.output_text(status(**values), True, paused=True)[1]
+        self.assertEqual(text(reason="transport_failed"), app_module.PAUSED_REASON)
+        self.assertEqual(text(reason="transport_lost", available=False), app_module.PAUSED_REASON)
+        self.assertEqual(text(reason="no_esp32", available=False), app_module.REASON["no_esp32"])
+        self.assertEqual(text(available=False, firmware_active=False),
+                         app_module.REASON["restart_required"])
 
     def test_every_shown_string_has_an_english_translation(self):
         texts = [*app_module.REJECT_REASON.values(), *app_module.REASON.values(),
@@ -258,6 +310,20 @@ class AppTests(unittest.TestCase):
         except tk.TclError:
             pass
         gc.collect()
+
+    def test_the_retry_hint_fits_the_smallest_window(self):
+        app = self.app
+        app.root.deiconify()
+        app.root.geometry("{}x{}".format(*app.root.minsize()))
+        for _language in range(2):
+            app.root.update()
+            app.root.update()
+            label = app.output_label
+            probe = tk.Label(
+                app.root, justify="left", font=label.cget("font"), wraplength=label.cget("wraplength"),
+                text=app.tr("軟體模擬中：{reason}").format(reason=app.tr(app_module.PAUSED_REASON)))
+            self.assertLessEqual(probe.winfo_reqheight(), label.winfo_height())
+            app.toggle_language()
 
     def test_window_shows_output_state_and_mappings(self):
         app = self.app

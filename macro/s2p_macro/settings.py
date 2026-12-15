@@ -33,7 +33,9 @@ class AppSettings:
     record_sticks: bool = False
     trigger_enabled: bool = True
     # 0.1.0 kept "tray_hint_shown" for its tray hint; the close hint that
-    # replaced it has its own key, so upgraders see the new hint once.
+    # replaced it has its own key, so upgraders see the new hint once.  0.2.0
+    # still used the old key for the new hint, and its files look the same as
+    # 0.1.0's, so its users see the hint once more: better than never.
     close_hint_shown: bool = False
     last_macro: str = ""
     game_input_hz: int = DEFAULT_GAME_INPUT_HZ

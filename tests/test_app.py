@@ -1,6 +1,7 @@
 """Smoke test of the Tk window with a fake S2P connection."""
 
 import gc
+import sys
 import tempfile
 import time
 import tkinter as tk
@@ -327,6 +328,162 @@ class MacroAppTests(unittest.TestCase):
         self.assertEqual(self.app.connection.client.released, 1)
         self.assertEqual(self.app.settings.loops, 1)  # the Repeat setting is untouched
 
+    def hold_pad(self, name, steps, mode="hold"):
+        """Add a BACK+Y macro and a controller whose held buttons every S2P
+        session reports; returns that controller (set ``held`` on it)."""
+        class Pad(FakeClient):
+            held = ()
+            frame = 0
+
+            def get_input(self):
+                Pad.frame += 1
+                return {"frame": Pad.frame, "buttons": list(Pad.held)}
+
+        fakes = patch.object(sys.modules[__name__], "FakeClient", Pad)
+        fakes.start()
+        self.addCleanup(fakes.stop)
+        MacroLibrary(self.data / "macros").save(
+            Macro(name, steps, trigger=("BACK", "Y"), trigger_mode=mode))
+        self.app.connection.client = Pad()
+        self.app.refresh_macro_list("Buttons")
+        self.pump(0.2)
+        return Pad
+
+    def test_turning_triggers_off_stops_a_held_macro(self):
+        pad = self.hold_pad("Mash", [Step(20, ("A",))])
+        pad.held = ("BACK", "Y")
+        self.pump(0.3)
+        self.assertTrue(self.app.player.running)
+        self.app.trigger_enabled_var.set(False)
+        self.app._save_options()  # nothing watches for the release from now on
+        self.pump(0.2)
+        self.assertFalse(self.app.player.running)
+
+    def test_changing_the_trigger_of_a_held_macro_stops_it(self):
+        pad = self.hold_pad("Mash", [Step(20, ("A",))])
+        pad.held = ("BACK", "Y")
+        self.pump(0.3)
+        self.app.refresh_macro_list("Mash")  # nothing changed: keeps playing
+        self.assertTrue(self.app.player.running)
+        MacroLibrary(self.data / "macros").save(
+            Macro("Mash", [Step(20, ("A",))], trigger=("LB", "RB"), trigger_mode="hold"))
+        self.app.refresh_macro_list("Mash")
+        self.assertFalse(self.app.player.running)
+
+    def test_a_held_stick_macro_survives_the_reconnect_that_claims_the_stick(self):
+        pad = self.hold_pad("Spin", [Step(20, ("A",), left=(0, 1000))])
+        pad.held = ("BACK", "Y")
+        self.pump(0.6)
+        self.assertTrue(self.app.player.running)
+        self.assertEqual(self.app.connection.claims, [("left",)])  # claimed once, kept
+        pad.held = ()
+        self.pump(0.4)
+        self.assertFalse(self.app.player.running)
+        self.assertEqual(self.app.connection.claims, [("left",), ()])
+
+    def test_letting_go_during_the_reconnect_still_stops_a_held_macro(self):
+        pad = self.hold_pad("Spin", [Step(20, ("A",), left=(0, 1000))])
+        connection = self.app.connection
+        reconnect = connection.reconnect
+
+        def slow_reconnect():
+            connection.client = None
+            # Let go while no session is there to report it.
+            self.root.after(150, lambda: setattr(pad, "held", ()))
+            self.root.after(250, reconnect)
+
+        connection.reconnect = slow_reconnect
+        pad.held = ("BACK", "Y")
+        self.pump(1.0)
+        self.assertFalse(self.app.player.running)
+        self.assertIsNone(self.app._pending_play)
+
+    def test_a_press_trigger_still_held_at_the_end_does_not_play_again(self):
+        pad = self.hold_pad("Once", [Step(150, ("A",), left=(0, 1000))], mode="press")
+        pad.held = ("BACK", "Y")
+        self.pump(1.2)
+        self.assertEqual(self.app.connection.claims, [("left",), ()])
+        self.assertFalse(self.app.player.running)
+        pad.held = ()
+        self.pump(0.1)
+        pad.held = ("BACK", "Y")  # a new press plays it again
+        self.pump(0.2)
+        self.assertEqual(self.app.connection.claims, [("left",), (), ("left",)])
+
+    def test_playing_another_macro_is_not_stopped_by_an_old_hold_trigger(self):
+        self.app._hold_active = "Mash"  # its playback ended with an error
+        self.select("Buttons")
+        self.app.start_playback(loops=0)
+        self.app._trigger_events.put(("release", "Mash"))
+        self.pump(0.2)
+        self.assertTrue(self.app.player.running)
+
+    def test_a_recording_is_not_ended_by_an_old_hold_trigger(self):
+        pad = self.hold_pad("Mash", [Step(20, ("A",))])
+        pad.held = ("BACK", "Y")
+        self.pump(0.2)
+        self.assertTrue(self.app.player.running)
+        with patch.object(self.app.client, "send_state", side_effect=ConnectionError("gone")):
+            self.pump(0.2)  # the playback ends by itself, the buttons stay held
+        self.assertFalse(self.app.player.running)
+        self.app.start_recording()
+        self.pump(0.2)
+        self.assertIsNotNone(self.app.recorder)
+        self.app.stop_all()
+
+    def test_a_trigger_does_not_change_the_macro_an_open_dialog_is_about(self):
+        pad = self.hold_pad("Mash", [Step(20, ("A",))])
+        self.select("Stick")
+
+        def press(*_args, **_options):  # while the dialog waits for the user
+            pad.held = ("BACK", "Y")
+            self.pump(0.2)
+            pad.held = ()
+            self.pump(0.2)
+
+        def rename():
+            dialog = next(child for child in self.root.winfo_children()
+                          if isinstance(child, tk.Toplevel))
+            press()
+            entry = next(child for child in dialog.winfo_children()[0].winfo_children()
+                         if child.winfo_class() == "TEntry")
+            entry.delete(0, "end")
+            entry.insert(0, "Renamed")
+            dialog.event_generate("<Return>")
+
+        self.root.after(50, rename)
+        self.app.rename_macro()
+        self.assertEqual(sorted(self.app.library.names()), ["Buttons", "Mash", "Renamed"])
+        exported = self.data / "out.json"
+        with patch.object(app_module.filedialog, "asksaveasfilename",
+                          side_effect=lambda **_options: press() or str(exported)):
+            self.app.export_macro()
+        self.assertEqual(MacroLibrary.load_file(exported).name, "Renamed")
+        with patch.object(app_module.messagebox, "askyesno",
+                          side_effect=lambda *_args, **_options: press() or True):
+            self.app.delete_macro()
+        self.assertEqual(sorted(self.app.library.names()), ["Buttons", "Mash"])
+        pad.held = ("BACK", "Y")  # works again once every dialog is closed
+        self.pump(0.2)
+        self.assertTrue(self.app.player.running)
+
+    def test_a_message_from_a_trigger_does_not_stop_the_timer(self):
+        pad = self.hold_pad("Empty", [], mode="press")
+        timers = []
+
+        def box(*_args, **_options):
+            timers.append(self.app._tick_job is not None)
+            if len(timers) == 1:
+                pad.held = ()
+                self.pump(0.1)
+                pad.held = ("BACK", "Y")  # no second box on top of the open one
+                self.pump(0.2)
+
+        with patch.object(app_module.messagebox, "showinfo", side_effect=box):
+            pad.held = ("BACK", "Y")
+            self.pump(0.6)
+        self.assertEqual(timers, [True])
+
     def test_trigger_monitor_needs_read_permission(self):
         MacroLibrary(self.data / "macros").save(Macro("T", [Step(30)], trigger=("A", "B")))
         self.app.connection.client.granted = {"input"}
@@ -334,6 +491,29 @@ class MacroAppTests(unittest.TestCase):
         self.pump(0.2)
         self.assertIsNone(self.app._trigger_monitor)
         self.assertIn("Allow reading controller state", self.app.status_label.cget("text"))
+
+    def test_playback_survives_a_client_dropped_after_the_check(self):
+        self.select("Buttons")
+        client = self.app.client
+        reads = []
+
+        def dropping(_app):
+            reads.append(1)
+            return client if len(reads) == 1 else None
+
+        with patch.object(app_module.MacroApp, "client", property(dropping)):
+            self.app.start_playback()  # used to fail with None.granted_sticks
+        self.assertFalse(self.app.player.running)
+
+    def test_timer_survives_an_unexpected_error(self):
+        with patch.object(self.app, "_handle_triggers", side_effect=RuntimeError("boom")):
+            with self.assertRaises(RuntimeError):
+                self.app._tick()
+        self.assertIsNotNone(self.app._tick_job)
+        self.root.withdraw()
+        self.app._show_requests.put("show")  # still answers S2P's Open
+        self.pump(0.2)
+        self.assertNotEqual(self.root.state(), "withdrawn")
 
     def test_close_button_only_closes_the_window_and_stays_connected(self):
         with patch.object(app_module.messagebox, "showinfo") as hint:
@@ -428,6 +608,7 @@ class MacroAppTests(unittest.TestCase):
         self.app.connection.client.granted = {"input"}
         with patch.object(app_module.messagebox, "showwarning") as warning:
             self.app.start_recording()
+            self.pump(0.05)  # the message is shown from its own event
         warning.assert_called_once()
         self.assertIsNone(self.app.recorder)
 

@@ -256,9 +256,14 @@ class TriggerMonitor:
     case one frame earlier) and ``"release"`` when a combination that was held
     no longer is.  When several combinations are pressed at once, the largest
     one wins, so BACK+Y+X is not also reported as BACK+Y.
+
+    ``held`` continues from an earlier monitor's ``held``: after a reconnect,
+    buttons held all along are no new press, and buttons let go meanwhile are
+    reported as a release.
     """
 
-    def __init__(self, get_input, on_trigger, poll_seconds=TRIGGER_POLL_SECONDS):
+    def __init__(self, get_input, on_trigger, poll_seconds=TRIGGER_POLL_SECONDS,
+                 held=frozenset()):
         self._get_input = get_input
         self._on_trigger = on_trigger
         self._poll = poll_seconds
@@ -267,10 +272,17 @@ class TriggerMonitor:
         self._thread = None
         self.error = None
         self.source = get_input
+        self._held_before = frozenset(held)
+        self._last_frame = None
 
     @property
     def running(self):
         return self._thread is not None and self._thread.is_alive()
+
+    @property
+    def held(self):
+        """The buttons held in the last frame."""
+        return self._held_before
 
     def set_triggers(self, triggers):
         self._triggers = {name: frozenset(buttons) for name, buttons in triggers.items() if buttons}
@@ -283,9 +295,6 @@ class TriggerMonitor:
         self._stop.set()
         if self._thread is not None and self._thread is not threading.current_thread():
             self._thread.join(1.0)
-
-    _held_before = frozenset()
-    _last_frame = None
 
     def process(self, reply):
         """Handle one ``get_input`` reply; return its ``[(event, name), ...]``."""

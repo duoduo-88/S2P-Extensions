@@ -22,8 +22,7 @@ EN = {
     "軟體模擬中": "Injected output",
     "軟體模擬中：{reason}": "Injected output: {reason}",
     "傳送到 ESP32 失敗，已改回軟體模擬；重新勾選「使用實體鍵鼠輸出」即可再試": (
-        "sending to the ESP32 failed, so S2P switched back to injected output; "
-        "tick \"Use hardware keyboard/mouse output\" again to retry"
+        "sending to the ESP32 failed; untick and tick the box above to retry"
     ),
     "目前不是 ESP32 橋接連線": "S2P is not connected through the ESP32 Bridge",
     "ESP32 韌體需要更新：請在 S2P 主視窗更新到 S2P-FW 1.0.10 以上": (

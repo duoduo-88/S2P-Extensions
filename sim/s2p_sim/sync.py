@@ -17,8 +17,8 @@ from s2p_ext import S2PError
 SOFTWARE_KEY_PREFIXES = ("VOLUME_", "VK_VOLUME_", "MEDIA_", "VK_MEDIA_", "XF86AUDIO")
 # S2P turned our output off because sending to the ESP32 failed.  Switching it
 # straight back on would fail again and move held keys between the two paths
-# every second, so the tool waits until the user asks again.
-TRANSPORT_REASONS = ("transport_failed", "transport_lost")
+# every second, so the tool waits until the user asks again or S2P reconnects.
+TRANSPORT_REASONS = ("transport_failed", "transport_lost", "keepalive_failed")
 
 
 def output_route(kind, target):
@@ -53,7 +53,9 @@ class HardwareSync:
         self._wake = threading.Event()
         self._thread = None
         self._paused = False   # see TRANSPORT_REASONS
+        self._choice = 0       # counts set_wanted() calls
         self._owned = False    # the output was ours at the last pass
+        self._client = None    # the session _paused and _owned belong to
 
     # -- Tk thread ------------------------------------------------------------
 
@@ -67,8 +69,10 @@ class HardwareSync:
 
     def set_wanted(self, wanted):
         """The user's choice; choosing again also retries after a failure."""
-        self._wanted = bool(wanted)
-        self._paused = False
+        with self._lock:
+            self._wanted = bool(wanted)
+            self._paused = False
+            self._choice += 1
         self._wake.set()
 
     def start(self):
@@ -106,8 +110,15 @@ class HardwareSync:
     def step(self):
         """One sync pass; safe to call directly in tests."""
         client = self._get_client()
+        with self._lock:
+            choice = self._choice
+            if client is not self._client:
+                # A new session, for example after the ESP32 was replugged and
+                # S2P restarted the connection: the output may work again.
+                self._client = client
+                self._owned = False
+                self._paused = False
         if client is None:
-            self._owned = False
             self._store(connected=False, status=None, mappings=(), granted=False, paused=self._paused)
             return
         granted = "hardware_output" in client.granted
@@ -119,7 +130,10 @@ class HardwareSync:
             status = client.get_hardware_output()
             if (self._owned and not status.get("active")
                     and status.get("reason") in TRANSPORT_REASONS):
-                self._paused = True  # S2P gave up on the ESP32 by itself
+                with self._lock:
+                    # A choice made while S2P was answering is newer: retry.
+                    if self._choice == choice:
+                        self._paused = True  # S2P gave up on the ESP32 by itself
             if (self._wanted and not self._paused and status.get("available")
                     and not status.get("active")):
                 status = client.set_hardware_output(True)

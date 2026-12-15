@@ -93,6 +93,7 @@ mapping shows **Injected**:
 | Replug the ESP32 and click Restart in S2P | The ESP32 has not restarted since its setting changed: replug it, then click **Restart** in S2P |
 | The ESP32 keyboard/mouse was turned off (bridge_hid off) | Someone turned it off with a firmware command; send `bridge_hid on`, replug the ESP32 and click **Restart** |
 | Another extension tool is using the hardware output | Close the other tool, or uncheck its hardware output |
+| Sending to the ESP32 failed; untick and tick the box above to retry | The tool does not switch back by itself, so held keys do not jump between the two outputs. Untick and tick **Use hardware keyboard/mouse output**, or click **Restart** in S2P |
 | The ESP32 link was lost; back to injected output | Reconnect the ESP32 and click **Restart** in S2P; the tool turns the output on again by itself |
 
 ## 6. Notice

@@ -111,8 +111,9 @@ class ExtensionClient:
                 self._drop()
                 raise
 
-    def _receive_locked(self):
-        raw = self._pipe.read(4096)
+    def _receive_locked(self, pipe):
+        # The request's own pipe: close() on another thread clears self._pipe.
+        raw = pipe.read(4096)
         if not raw:
             raise ConnectionError("S2P closed the connection")
         line = raw.decode("utf-8").splitlines()[0]
@@ -127,7 +128,7 @@ class ExtensionClient:
         with self._lock:
             try:
                 pipe.write(data)
-                reply = self._receive_locked()
+                reply = self._receive_locked(pipe)
             except (OSError, ValueError):
                 self._drop()
                 raise
@@ -278,6 +279,8 @@ class AutoConnection:
         self._wake = threading.Event()
         self._thread = None
         self.client = None
+        self._client_lock = threading.Lock()
+        self._session = 0  # a connect begun before this changed is outdated
         self.state = "connecting"
         self.detail = ""
 
@@ -287,17 +290,16 @@ class AutoConnection:
 
     def reconnect(self):
         """Drop the current session (e.g. after changing stick claims)."""
-        client, self.client = self.client, None
+        with self._client_lock:
+            client, self.client = self.client, None
+            self._session += 1
         if client is not None:
             client.close()
         self._wake.set()
 
     def stop(self):
         self._stop.set()
-        self._wake.set()
-        client, self.client = self.client, None
-        if client is not None:
-            client.close()
+        self.reconnect()  # _run ends instead of connecting again
         with self._host_lock:
             watcher, self._host_watcher = self._host_watcher, None
         if watcher is not None:
@@ -343,6 +345,7 @@ class AutoConnection:
             if client is not None:
                 self.client = None
                 self._report("connecting")
+            session = self._session
             candidate = self._factory()
             delay = self._retry
             try:
@@ -365,11 +368,14 @@ class AutoConnection:
                 if self.state != "connecting":
                     self._report("connecting")
             else:
-                if self._stop.is_set():
-                    candidate.close()
-                    break
                 denied_since = None
-                self.client = candidate
+                with self._client_lock:
+                    current = session == self._session and not self._stop.is_set()
+                    if current:
+                        self.client = candidate
+                if not current:  # reconnect() or stop() came meanwhile
+                    candidate.close()
+                    continue
                 self._watch_host((candidate.welcome or {}).get("host_pid"))
                 self._report("connected")
                 continue

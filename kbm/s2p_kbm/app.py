@@ -390,7 +390,10 @@ class KbmApp:
         try:
             self.library.save(self.macro)
         except OSError as exc:
-            self._message(self.tr("無法儲存巨集：{error}").format(error=exc))
+            # Shown from its own event: a recording is saved inside _tick, and
+            # waiting for the dialog there would stop the timer.
+            text = self.tr("無法儲存巨集：{error}").format(error=exc)
+            self.root.after(0, lambda: self._message(text))
         self._set_triggers(self.library.trigger_settings())
 
     def _ask_name(self, title, initial=""):
@@ -720,10 +723,13 @@ class KbmApp:
                                     or monitor.source != client.get_input):
             monitor.stop()
             self._trigger_monitor = None
+            # Nothing would report the release of a press still waiting here.
+            self._trigger_events = queue.SimpleQueue()
             self._stop_hold()
         if wanted and self._trigger_monitor is None:
+            events = self._trigger_events  # this monitor's own queue
             monitor = TriggerMonitor(client.get_input,
-                                     lambda event, name: self._trigger_events.put((event, name)))
+                                     lambda event, name: events.put((event, name)))
             monitor.set_triggers({name: buttons for name, (buttons, _mode) in self._triggers.items()})
             monitor.start()
             self._trigger_monitor = monitor
@@ -922,7 +928,10 @@ class KbmApp:
         # A message over another dialog takes its grab; Tk does not give it
         # back, so restore it, or the main window would accept clicks while
         # that dialog is still open.
-        previous = dialog.grab_current()
+        try:
+            previous = dialog.grab_current()
+        except KeyError:  # an open drop-down list: not a tkinter widget
+            previous = None
         center_window(dialog, dialog.master)
         dialog.deiconify()
         dialog.lift()
