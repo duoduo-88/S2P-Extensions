@@ -135,7 +135,9 @@ controller.
   them held the whole time.
 - A combination can belong to only one macro. When several match at once, the
   one with the most buttons wins.
-- Triggers are not detected while recording.
+- Triggers are not detected while recording. While one of the tool's dialogs
+  is open, such as **Edit step** or **Rename**, they start nothing, so the
+  dialog always applies to the macro you opened it for.
 - Without **Allow reading controller state** in S2P, triggers do not work and
   **Now** says so.
 
@@ -203,8 +205,10 @@ About 6 means 30 Hz, about 12 means 60 Hz, and all 20 means 144 Hz or more.
 ## 8. Running in the background
 
 - The X button only closes the window: the tool stays connected to S2P, and
-  controller triggers keep working. Show it again by clicking its name in S2P's notification area menu or choosing **Open** in S2P's Extensions window.
-- To quit the tool, disable or remove it in S2P's Extensions window (S2P-XInput-Lite v0.8.4 or later), or close S2P.
+  controller triggers keep working. Show it again by clicking its name in
+  S2P's notification area menu or choosing **Open** in S2P's Extensions window.
+- To quit the tool, disable or remove it in S2P's Extensions window
+  (S2P-XInput-Lite v0.8.4 or later), or close S2P.
 - Only one copy runs at a time. Starting the EXE again, or choosing **Open** in
   S2P, brings back the running copy's window.
 - Once the tool is enabled in S2P, S2P starts it in the background when the
@@ -221,7 +225,7 @@ About 6 means 30 Hz, about 12 means 60 Hz, and all 20 means 144 Hz or more.
 | The game misses short presses | Lengthen the orange steps (check **Game input rate**), or play at a lower **Speed**. |
 | A repeated button counts as one long press | Increase **Loop gap ms**. |
 | Stick moves are skipped | Another extension tool controls that stick; disable it or remove its stick use. |
-| The trigger does nothing | Check **Controller trigger**, set a combination with **Set Trigger...**, and allow reading controller state in S2P. |
+| The trigger does nothing | Check **Controller trigger**, set a combination with **Set Trigger...**, and allow reading controller state in S2P. Close any open dialog of the tool. |
 | The window does not appear | The tool is running in the background. Click its name in S2P's notification area menu, choose **Open** in S2P, or start the EXE again. |
 
 Connection messages such as **unauthorized** are explained in the

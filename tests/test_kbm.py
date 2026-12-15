@@ -244,7 +244,7 @@ class AppTests(unittest.TestCase):
 
     def test_controller_trigger_plays_through_s2p(self):
         app = self.app
-        self.assertEqual(app.root.title(), "S2P-KBM-Macro v0.1.0")
+        self.assertEqual(app.root.title(), "S2P-KBM-Macro v0.1.1")
         client = app.connection.client
         client.frames = [{"frame": 1, "switch_buttons": []}, {"frame": 2, "switch_buttons": ["ZR"]}]
         app._tick()

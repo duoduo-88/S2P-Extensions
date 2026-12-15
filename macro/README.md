@@ -26,9 +26,11 @@ own and does not modify S2P.
    `macros\` and `settings.json`.
 2. In S2P-XInput-Lite, open **Extensions**, select **Add Tool...**, and
    choose `S2P-Joystick-Macro.exe`. It is enabled in the list right away.
-3. To record, select it in the list and check **Allow reading controller
-   state** under **Permissions** (off by default). The tool reconnects by
-   itself after a permission change.
+3. When the tool connects, S2P v0.8.4 or later asks for the permissions it
+   needs; select **Allow**. In v0.8.2 and v0.8.3, select the tool in the list
+   and check **Allow reading controller state** under **Permissions**: it is
+   off by default, and recording and controller triggers need it. The tool
+   reconnects by itself after a permission change.
 4. Open the tool: run the EXE, or choose **Open** in S2P's Extensions list or
    notification area menu. When **Status** shows **Connected to S2P**, it is
    ready. While S2P is not running, the tool waits and retries.
@@ -36,13 +38,15 @@ own and does not modify S2P.
 ## Running in the background
 
 - The X button only closes the window: the tool stays connected to S2P, and
-  controller triggers keep working. Show it again by clicking its name in S2P's notification area menu or choosing **Open** in S2P's Extensions window.
-- To quit the tool, disable or remove it in S2P's Extensions window (S2P-XInput-Lite v0.8.4 or later), or close S2P.
+  controller triggers keep working. Show it again by clicking its name in
+  S2P's notification area menu or choosing **Open** in S2P's Extensions window.
+- To quit the tool, disable or remove it in S2P's Extensions window
+  (S2P-XInput-Lite v0.8.4 or later), or close S2P.
 - Only one copy runs at a time. While it runs in the background, launching the
   EXE again or choosing **Open** in S2P brings back the existing window.
 - Once the tool is enabled in S2P, S2P starts it in the background whenever
-  the connection starts (in the background, no window). The
-  notice is still shown on first use.
+  the connection starts, without showing a window. The notice is still shown
+  on first use.
 - Closing S2P-XInput-Lite closes the tool too: playback stops and all of its
   input is released. Restarting only the S2P connection keeps it running.
 
@@ -100,7 +104,8 @@ sticks** to record the sticks too.
   not use, ideally two or more buttons.
 - A combination can belong to only one macro. When several match at once,
   the one with the most buttons wins.
-- Triggers are not detected while recording.
+- Triggers are not detected while recording, and start nothing while one of
+  the tool's dialogs is open.
 
 ## Editing
 
