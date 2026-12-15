@@ -42,7 +42,9 @@ controller and does not change S2P's mappings.
 ## Running
 
 - The X button only closes the window; the tool and the hardware output keep
-  running. Show it again by clicking its name in S2P's notification area menu or choosing **Open** in S2P's Extensions window. To quit the tool, disable or remove it in S2P's Extensions window (S2P-XInput-Lite v0.8.4 or later), or close S2P.
+  running. Show it again by clicking its name in S2P's notification area menu
+  or choosing **Open** in S2P's Extensions window. To quit the tool, disable or
+  remove it in S2P's Extensions window, or close S2P.
 - When the tool exits or crashes, or the ESP32 disconnects, S2P returns to
   injected output and the ESP32 releases every key. Keys never stay stuck:
   the ESP32 also releases them after 0.5 s without an update from S2P.

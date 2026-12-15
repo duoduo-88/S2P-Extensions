@@ -3,7 +3,7 @@
 [繁體中文](development_zh-TW.md) · [S2P-Extensions](../README.md)
 
 The full protocol is described in S2P-XInput-Lite's
-[`docs/extensions-ipc.md`](https://github.com/duoduo-88/S2P-XInput-Lite/blob/v0.8.2/docs/extensions-ipc.md)
+[`docs/extensions-ipc.md`](https://github.com/duoduo-88/S2P-XInput-Lite/blob/v0.8.6/docs/extensions-ipc.md)
 (protocol v1). This page shows how to build a tool with
 `sdk/s2p_ext`.
 
@@ -44,10 +44,23 @@ connection.stop()             # sends bye; S2P clears this tool's input
 | Single instance | **Open** starts the tool again; the tool should bring back its existing window instead of starting a second copy. The new copy may take the foreground (S2P started it) but the running copy may not, so the new copy calls `AllowSetForegroundWindow` with the running copy's process id (which the running copy publishes, for example in named shared memory) before signalling it and then exits. The running copy shows the window even when it is minimized or hidden: restore it, bring it to the front and give it focus. Use the shared `s2p_ext.single_instance.SingleInstance` (see `MacroApp.show_window`). |
 | Help | For a "?" next to a setting, use `s2p_ext.help_tip.HelpTip(parent, text)` and pack its `label`. It shows the text while hovered, wrapped like S2P's own help so Chinese punctuation and numbers with units never split. |
 | Closing | Do not add a notification area icon: S2P's notification area menu lists every enabled tool. X closes only the window and the tool keeps running, unless S2P could not show it again (it did not start the tool and is not connected); then X quits. Pass `on_quit` to `SingleInstance`: S2P-XInput-Lite 0.8.4+ sets the event named by `quit_event_name()` when the user disables or removes the tool, and the tool quits. |
-| Update check (required) | Ship `<EXE name>.s2p.json` next to the EXE with the tool's `name`, `version` and an HTTPS `update_url`, so S2P's **Check for Updates** can find newer versions. Format: [Tool manifest and updates](https://github.com/duoduo-88/S2P-XInput-Lite/blob/v0.8.2/docs/extensions-ipc.md#tool-manifest-and-updates). |
+| Update check (required) | Ship `<EXE name>.s2p.json` next to the EXE with the tool's `name`, `version` and an HTTPS `update_url`, so S2P's **Check for Updates** can find newer versions. Format: [Tool manifest and updates](https://github.com/duoduo-88/S2P-XInput-Lite/blob/v0.8.6/docs/extensions-ipc.md#tool-manifest-and-updates). |
 | Closing with S2P | `welcome` carries `host_pid`, the S2P window process. Pass `on_host_exit` to `AutoConnection` (it uses `ProcessExitWatcher`) and quit when it fires. A connection restart keeps that process, so it does not fire. |
 
 ## Releasing
+
+For every release:
+
+1. Raise `VERSION`, and `__version__` in the `__init__.py` of each tool that
+   changed, also when only the shared `sdk/` did: S2P's **Check for Updates**
+   compares the tool's version, not the release's. Update the versions in
+   `README.md` and `README_zh-TW.md`.
+2. Run `scripts/package_release.ps1` (tests, builds, zip, checksum, feed).
+3. Merge to `main`, and tag the release commit `v<VERSION>`.
+4. Create the GitHub release with notes in English and Traditional Chinese,
+   and attach the zip, its `.sha256` and `dist\s2p-extensions-updates.json`.
+
+For a new tool:
 
 - Develop in Python and package the tool as a folder with PyInstaller
   (onedir: `<Tool>.exe` next to `_internal\`). A one-file EXE is misjudged
@@ -74,8 +87,10 @@ connection.stop()             # sends bye; S2P clears this tool's input
   zip, so READMEs that go into the zip link to them with full GitHub URLs.
 - On first launch, explain clearly what the tool does, who is responsible for
   its use, and that games may have rules against it.
-- Do not create a virtual controller, do not use DLL injection or hooks, and
-  add no anti-cheat bypass of any kind.
+- Do not create a virtual controller, do not inject into or hook other
+  programs, and add no anti-cheat bypass of any kind. A low-level keyboard and
+  mouse hook may only observe, and only while the user records (as in
+  S2P-KBM-Macro).
 
 ## Testing tips
 

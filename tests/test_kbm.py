@@ -7,7 +7,9 @@ import threading
 import time
 import tkinter as tk
 import unittest
+from tkinter import ttk
 from pathlib import Path
+from unittest.mock import patch
 
 import _paths  # noqa: F401
 from s2p_kbm import app as app_module
@@ -242,7 +244,7 @@ class AppTests(unittest.TestCase):
 
     def test_controller_trigger_plays_through_s2p(self):
         app = self.app
-        self.assertEqual(app.root.title(), "S2P-KBM-Macro v0.1.0")
+        self.assertEqual(app.root.title(), "S2P-KBM-Macro v0.1.1")
         client = app.connection.client
         client.frames = [{"frame": 1, "switch_buttons": []}, {"frame": 2, "switch_buttons": ["ZR"]}]
         app._tick()
@@ -281,6 +283,137 @@ class AppTests(unittest.TestCase):
         self.assertEqual(app.short_label.cget("text"), "重複間隔：短於 16 ms")
         app.gap_var.set("0")  # no gap at all is not a short gap
         self.assertEqual(app.short_label.cget("text"), "")
+
+    def save_hold_macro(self, name="Fire", steps=None):
+        self.app.library.save(Macro(name, [Step(2000, ("SPACE",))] if steps is None else steps,
+                                    trigger=("ZL",), trigger_mode="hold"))
+        self.app.library.save(Macro("Copy", [Step(2000, ("CTRL", "C"))], trigger=("ZR",)))
+        self.app.refresh_macro_list()
+        self.addCleanup(self.app.player.stop)
+
+    def trigger(self, *events):
+        for event in events:
+            self.app._trigger_events.put(event)
+        self.app._handle_triggers()
+
+    def test_releasing_a_hold_trigger_keeps_the_macro_that_replaced_it(self):
+        self.save_hold_macro()
+        self.trigger(("press", "Fire"))
+        self.assertEqual((self.app.player.name, self.app._hold_playing), ("Fire", "Fire"))
+        self.trigger(("press", "Copy"))  # a press trigger takes over
+        self.assertIsNone(self.app._hold_playing)
+        self.trigger(("release", "Fire"))
+        self.assertTrue(self.app.player.running)
+        self.assertEqual(self.app.player.name, "Copy")
+
+    def test_a_hold_macro_that_could_not_start_stops_nothing_on_release(self):
+        self.save_hold_macro(steps=[])
+        self.app._play("Copy")
+        self.trigger(("press", "Fire"))  # no steps: does not start
+        self.assertIsNone(self.app._hold_playing)
+        self.trigger(("release", "Fire"))
+        self.assertTrue(self.app.player.running)
+        self.assertEqual(self.app.player.name, "Copy")
+
+    def test_renaming_or_changing_a_held_trigger_stops_its_macro(self):
+        self.save_hold_macro()
+        self.trigger(("press", "Fire"))
+        self.app.library.rename("Fire", "Fire 2")
+        self.app.refresh_macro_list("Fire 2")  # its release would never match now
+        self.assertIsNone(self.app._hold_playing)
+        self.assertTrue(self.wait_until(lambda: not self.app.player.running))
+        self.trigger(("press", "Fire 2"))
+        macro = self.app.library.load("Fire 2")
+        macro.trigger_mode = "press"
+        self.app.macro = macro
+        self.app._save_macro()
+        self.assertTrue(self.wait_until(lambda: not self.app.player.running))
+
+    def test_a_message_over_a_dialog_gives_the_grab_back(self):
+        outer = self.app._new_dialog("outer")
+        outer.deiconify()
+        outer.update()
+        outer.grab_set()
+        self.root.after(100, lambda: self.root.grab_current().destroy())
+        self.app._message("invalid", parent=outer)
+        self.assertEqual(self.root.grab_current(), outer)
+        outer.destroy()
+
+    def test_a_message_opens_over_an_open_drop_down_list(self):
+        app = self.app
+        app.root.deiconify()
+        box = ttk.Combobox(app.root, values=("a", "b"), state="readonly")
+        box.pack()
+        app.root.update()
+        app.root.tk.call("ttk::combobox::Post", str(box))
+        app.root.update()
+        shown = []
+
+        def answer():
+            dialog = next(child for child in app.root.winfo_children()
+                          if isinstance(child, tk.Toplevel))
+            shown.append(dialog.winfo_viewable())
+            dialog.destroy()
+
+        app.root.after(100, answer)
+        app._message("text")  # used to fail with KeyError: 'popdown'
+        self.assertEqual(shown, [1])
+
+    def test_a_failed_save_does_not_stop_the_timer(self):
+        app = self.app
+        app.macro_list.selection_set(0)
+        app.select_macro()
+        app.start_recording()
+        app.recorder.key(0x41, True)
+        time.sleep(0.02)
+        app.recorder.key(0x41, False)
+        app.recorder.key(0x1B, True)  # Esc
+        open_with_timer = []
+
+        def message(_text):
+            open_with_timer.append(app._tick_job is not None)
+
+        with patch.object(app.library, "save", side_effect=OSError("read-only")), \
+                patch.object(app, "_message", side_effect=message):
+            app._tick()
+            self.assertTrue(self.wait_until(lambda: open_with_timer))
+        self.assertEqual(open_with_timer, [True])
+
+    def test_a_press_waiting_when_triggers_are_turned_off_is_dropped(self):
+        self.save_hold_macro()
+        app = self.app
+        app._update_trigger_monitor()
+        old_events = app._trigger_events
+        old_events.put(("press", "Fire"))
+        app.settings.triggers_enabled = False
+        app._tick()
+        self.assertFalse(app.player.running)  # nothing would ever release it
+        app.settings.triggers_enabled = True
+        app._tick()
+        old_events.put(("press", "Fire"))  # a late event of the old monitor
+        app._tick()
+        self.assertFalse(app.player.running)
+
+    def test_timer_survives_a_dropped_client_and_errors(self):
+        app = self.app
+        client = app.connection.client
+        reads = []
+
+        class Flaky(type(client)):
+            @property
+            def connected(self):
+                reads.append(1)
+                return len(reads) == 1  # dropped right after the first look
+
+        client.__class__ = Flaky
+        app._update_trigger_monitor()  # used to fail with None.get_input
+        if app._trigger_monitor is not None:
+            app._trigger_monitor.stop()
+        client.__class__ = FakeClient
+        with patch.object(app, "_handle_triggers", side_effect=RuntimeError("boom")):
+            with self.assertRaises(RuntimeError):
+                app._tick()
+        self.assertIsNotNone(app._tick_job)  # still scheduled
 
     def test_window_size_stays_fixed_and_language_switches(self):
         app = self.app

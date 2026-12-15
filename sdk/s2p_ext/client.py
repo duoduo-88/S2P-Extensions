@@ -111,8 +111,9 @@ class ExtensionClient:
                 self._drop()
                 raise
 
-    def _receive_locked(self):
-        raw = self._pipe.read(4096)
+    def _receive_locked(self, pipe):
+        # The request's own pipe: close() on another thread clears self._pipe.
+        raw = pipe.read(4096)
         if not raw:
             raise ConnectionError("S2P closed the connection")
         line = raw.decode("utf-8").splitlines()[0]
@@ -127,7 +128,7 @@ class ExtensionClient:
         with self._lock:
             try:
                 pipe.write(data)
-                reply = self._receive_locked()
+                reply = self._receive_locked(pipe)
             except (OSError, ValueError):
                 self._drop()
                 raise
@@ -252,7 +253,10 @@ class AutoConnection:
     ``factory()`` builds a fresh ``ExtensionClient``.  ``on_change(state,
     detail)`` reports "connecting", "connected" or "rejected" from the
     background thread.  A rejection (S2PError) is retried more slowly so a
-    misconfigured tool does not spam S2P.
+    misconfigured tool does not spam S2P.  Only a missing permission, which
+    a click in S2P fixes, is retried quickly, and only for
+    ``PERMISSION_FAST_SECONDS``: an S2P too old to know the permission
+    refuses it the same way, for good.
 
     ``on_host_exit()`` (optional) runs once when the S2P window process named
     in the welcome (``host_pid``) exits, so a tool can close together with
@@ -260,6 +264,7 @@ class AutoConnection:
     """
 
     KEEPALIVE_SECONDS = 1.0
+    PERMISSION_FAST_SECONDS = 60.0
 
     def __init__(self, factory, on_change=None, retry_seconds=1.0, rejected_retry_seconds=5.0,
                  on_host_exit=None):
@@ -274,6 +279,8 @@ class AutoConnection:
         self._wake = threading.Event()
         self._thread = None
         self.client = None
+        self._client_lock = threading.Lock()
+        self._session = 0  # a connect begun before this changed is outdated
         self.state = "connecting"
         self.detail = ""
 
@@ -283,17 +290,16 @@ class AutoConnection:
 
     def reconnect(self):
         """Drop the current session (e.g. after changing stick claims)."""
-        client, self.client = self.client, None
+        with self._client_lock:
+            client, self.client = self.client, None
+            self._session += 1
         if client is not None:
             client.close()
         self._wake.set()
 
     def stop(self):
         self._stop.set()
-        self._wake.set()
-        client, self.client = self.client, None
-        if client is not None:
-            client.close()
+        self.reconnect()  # _run ends instead of connecting again
         with self._host_lock:
             watcher, self._host_watcher = self._host_watcher, None
         if watcher is not None:
@@ -321,6 +327,7 @@ class AutoConnection:
     def _run(self):
         self._report("connecting")
         next_ping = 0.0
+        denied_since = None  # first of the current run of permission refusals
         while not self._stop.is_set():
             client = self.client
             if client is not None and client.connected:
@@ -338,6 +345,7 @@ class AutoConnection:
             if client is not None:
                 self.client = None
                 self._report("connecting")
+            session = self._session
             candidate = self._factory()
             delay = self._retry
             try:
@@ -345,16 +353,29 @@ class AutoConnection:
             except S2PError as exc:
                 self._report("rejected", exc.code)
                 # A missing permission is fixed by a click in S2P; notice it
-                # quickly. Other refusals retry slowly.
-                delay = self._retry if exc.code == "permission_denied" else self._rejected_retry
+                # quickly for a while. Other refusals retry slowly.
+                delay = self._rejected_retry
+                if exc.code == "permission_denied":
+                    now = time.monotonic()
+                    if denied_since is None:
+                        denied_since = now
+                    if now - denied_since < self.PERMISSION_FAST_SECONDS:
+                        delay = self._retry
+                else:
+                    denied_since = None
             except (OSError, ValueError, ConnectionError):
+                denied_since = None
                 if self.state != "connecting":
                     self._report("connecting")
             else:
-                if self._stop.is_set():
+                denied_since = None
+                with self._client_lock:
+                    current = session == self._session and not self._stop.is_set()
+                    if current:
+                        self.client = candidate
+                if not current:  # reconnect() or stop() came meanwhile
                     candidate.close()
-                    break
-                self.client = candidate
+                    continue
                 self._watch_host((candidate.welcome or {}).get("host_pid"))
                 self._report("connected")
                 continue

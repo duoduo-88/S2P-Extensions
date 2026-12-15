@@ -8,6 +8,7 @@ import queue
 import sys
 import time
 import tkinter as tk
+from contextlib import contextmanager
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 from tkinter import font as tkfont
@@ -132,9 +133,11 @@ class MacroApp:
         self._wanted_sticks = ()
         self._trigger_monitor = None
         self._trigger_events = queue.SimpleQueue()
+        self._trigger_held = frozenset()  # buttons the last monitor saw held
         self._triggers = {}
         self._hold_triggers = set()  # macros whose trigger repeats while held
         self._hold_active = None     # the hold trigger now playing its macro
+        self._dialogs = 0            # open dialogs, see _dialog_open()
         self._play_loops = self.settings.loops
         self._connection_state = ("connecting", "")
         # Closing S2P closes this tool too (a connector restart does not).
@@ -432,8 +435,8 @@ class MacroApp:
             return
         self.root.withdraw()
         self._hidden = True
-        if not self.settings.tray_hint_shown:
-            self.settings.tray_hint_shown = True
+        if not self.settings.close_hint_shown:
+            self.settings.close_hint_shown = True
             self._persist_settings()
             messagebox.showinfo(
                 APP_TITLE,
@@ -524,7 +527,18 @@ class MacroApp:
         dialog.deiconify()
         dialog.grab_set()
         (focus or dialog).focus_set()
-        self.root.wait_window(dialog)
+        with self._dialog_open():
+            self.root.wait_window(dialog)
+
+    @contextmanager
+    def _dialog_open(self):
+        """Triggers start nothing meanwhile: playing a macro selects it, but
+        the dialog is about the macro selected when it was opened."""
+        self._dialogs += 1
+        try:
+            yield
+        finally:
+            self._dialogs -= 1
 
     def show_notice(self):
         tr = self.tr
@@ -570,7 +584,12 @@ class MacroApp:
         return accepted.get()
 
     def _message(self, kind, text, title=APP_TITLE):
-        getattr(messagebox, kind)(title, text, parent=self.root)
+        def show():
+            with self._dialog_open():
+                getattr(messagebox, kind)(title, text, parent=self.root)
+
+        # From its own event: waiting for it inside _tick would stop the timer.
+        self.root.after(0, show)
 
     # -- settings ---------------------------------------------------------------
 
@@ -672,6 +691,9 @@ class MacroApp:
 
     def refresh_macro_list(self, select=None):
         triggers = self.library.trigger_settings()
+        hold = self._hold_active
+        if hold is not None and triggers.get(hold) != (self._triggers.get(hold), "hold"):
+            self.stop_all()  # its release would no longer be recognized
         self._triggers = {name: buttons for name, (buttons, _mode) in triggers.items()}
         self._hold_triggers = {name for name, (_buttons, mode) in triggers.items() if mode == "hold"}
         if self._trigger_monitor is not None:
@@ -832,20 +854,23 @@ class MacroApp:
     def delete_macro(self):
         if self.macro is None or self._busy():
             return
-        if messagebox.askyesno(
-            APP_TITLE, self.tr("確定要刪除「{name}」嗎？").format(name=self.macro.name),
-            parent=self.root,
-        ):
+        with self._dialog_open():
+            confirmed = messagebox.askyesno(
+                APP_TITLE, self.tr("確定要刪除「{name}」嗎？").format(name=self.macro.name),
+                parent=self.root,
+            )
+        if confirmed:
             self.library.delete(self.macro.name)
             self.refresh_macro_list()
 
     def import_macro(self):
         if self._busy():
             return
-        path = filedialog.askopenfilename(
-            parent=self.root, title=self.tr("匯入..."),
-            filetypes=((self.tr("巨集檔案"), "*.json"), (self.tr("所有檔案"), "*.*")),
-        )
+        with self._dialog_open():
+            path = filedialog.askopenfilename(
+                parent=self.root, title=self.tr("匯入..."),
+                filetypes=((self.tr("巨集檔案"), "*.json"), (self.tr("所有檔案"), "*.*")),
+            )
         if not path:
             return
         try:
@@ -861,11 +886,12 @@ class MacroApp:
     def export_macro(self):
         if self.macro is None:
             return
-        path = filedialog.asksaveasfilename(
-            parent=self.root, title=self.tr("匯出..."), defaultextension=".json",
-            initialfile=self.library.path_for(self.macro.name).name,
-            filetypes=((self.tr("巨集檔案"), "*.json"),),
-        )
+        with self._dialog_open():
+            path = filedialog.asksaveasfilename(
+                parent=self.root, title=self.tr("匯出..."), defaultextension=".json",
+                initialfile=self.library.path_for(self.macro.name).name,
+                filetypes=((self.tr("巨集檔案"), "*.json"),),
+            )
         if path:
             try:
                 MacroLibrary.write_file(self.macro, path)
@@ -1054,6 +1080,7 @@ class MacroApp:
         if client is None:
             return
         self._save_options()
+        self._hold_active = None  # an earlier hold trigger must not end the recording
         self.recorder = MacroRecorder(client.get_input, record_sticks=self.settings.record_sticks)
         self.recorder.start()
         # Show the new recording in the list right away; steps fill in live.
@@ -1096,12 +1123,16 @@ class MacroApp:
         if not self.macro.steps:
             self._message("showinfo", self.tr("巨集沒有任何步驟。"))
             return
-        if self._require("input", "S2P 未允許此工具提交輸入，無法播放。") is None:
+        # Letting go of an earlier hold trigger must not stop this playback.
+        self._hold_active = None
+        # Keep this client: the connection thread may drop self.client anytime.
+        client = self._require("input", "S2P 未允許此工具提交輸入，無法播放。")
+        if client is None:
             return
         self._save_options()
         self._play_loops = self.settings.loops if loops is None else loops
         needed = self.macro.sticks_used()
-        if needed - self.client.granted_sticks:
+        if needed - client.granted_sticks:
             # Claim the sticks this macro moves, then play once reconnected.
             self._claim_sticks(needed)
             self._pending_play = time.monotonic() + STICK_CLAIM_TIMEOUT
@@ -1162,10 +1193,20 @@ class MacroApp:
             not wanted or not monitor.running or monitor.source != client.get_input
         ):
             monitor.stop()
+            self._trigger_held = monitor.held
             self._trigger_monitor = monitor = None
+        if self._hold_active is not None and not wanted and (
+            client is not None or not self.settings.trigger_enabled
+        ):
+            # Nothing watches for the release any more.  Without a client S2P
+            # is only reconnecting, for example to claim the macro's sticks.
+            self.stop_all()
         if wanted and monitor is None:
+            # Claiming or returning sticks reconnects; go on from the buttons
+            # held before, or holding them on would count as a new press.
             monitor = TriggerMonitor(
-                client.get_input, lambda event, name: self._trigger_events.put((event, name)))
+                client.get_input, lambda event, name: self._trigger_events.put((event, name)),
+                held=self._trigger_held)
             monitor.set_triggers(self._triggers)
             monitor.start()
             self._trigger_monitor = monitor
@@ -1188,7 +1229,7 @@ class MacroApp:
                 # The same combination stops what is playing.
                 self.stop_all()
                 continue
-            if self._busy() or name not in self._triggers:
+            if self._busy() or self._dialogs or name not in self._triggers:
                 continue
             names = self.macro_list.get(0, "end")
             if name in names:
@@ -1263,6 +1304,18 @@ class MacroApp:
                 return
         except tk.TclError:
             return
+        try:
+            self._tick_once()
+        finally:
+            # Even after an unexpected error: without the timer S2P's Open and
+            # quit requests would never be handled again.
+            try:
+                if self.root.winfo_exists():
+                    self._tick_job = self.root.after(50, self._tick)
+            except tk.TclError:
+                pass  # closed meanwhile
+
+    def _tick_once(self):
         self._render_connection()
         self._check_pending_play()
         self._update_trigger_monitor()
@@ -1308,7 +1361,6 @@ class MacroApp:
         if note and not busy:
             text = f"{text}\n{note}"
         self.status_label.configure(text=text)
-        self._tick_job = self.root.after(50, self._tick)
 
     def close(self):
         try:

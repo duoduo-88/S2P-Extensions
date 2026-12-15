@@ -113,6 +113,7 @@ class KbmApp:
             on_host_exit=lambda: self._show_requests.put("exit"),
         )
         self._tick_job = None
+        self._closed = False
         self.scale = max(1.0, root.winfo_fpixels("1i") / 96.0)
         root.title(APP_TITLE)
         self._set_window_icon()
@@ -337,10 +338,7 @@ class KbmApp:
             self.macro_list.selection_set(index)
             self.macro_list.see(index)
         self.select_macro()
-        self._triggers = self.library.trigger_settings()
-        if self._trigger_monitor is not None:
-            self._trigger_monitor.set_triggers({name: buttons for name, (buttons, _mode)
-                                                in self._triggers.items()})
+        self._set_triggers(self.library.trigger_settings())
 
     def select_macro(self):
         if self.recorder is not None:
@@ -392,11 +390,11 @@ class KbmApp:
         try:
             self.library.save(self.macro)
         except OSError as exc:
-            self._message(self.tr("無法儲存巨集：{error}").format(error=exc))
-        self._triggers = self.library.trigger_settings()
-        if self._trigger_monitor is not None:
-            self._trigger_monitor.set_triggers({name: buttons for name, (buttons, _mode)
-                                                in self._triggers.items()})
+            # Shown from its own event: a recording is saved inside _tick, and
+            # waiting for the dialog there would stop the timer.
+            text = self.tr("無法儲存巨集：{error}").format(error=exc)
+            self.root.after(0, lambda: self._message(text))
+        self._set_triggers(self.library.trigger_settings())
 
     def _ask_name(self, title, initial=""):
         dialog = self._new_dialog(title)
@@ -715,17 +713,23 @@ class KbmApp:
             self._update_short_note()
 
     def _update_trigger_monitor(self):
-        wanted = (self.settings.triggers_enabled and self.client is not None
-                  and "read" in self.client.granted and bool(self._triggers))
+        # Read the client once: the connection or trigger thread may drop it
+        # at any moment, and a None here would stop the Tk timer for good.
+        client = self.client
+        wanted = (self.settings.triggers_enabled and client is not None
+                  and "read" in client.granted and bool(self._triggers))
         monitor = self._trigger_monitor
         if monitor is not None and (not wanted or not monitor.running
-                                    or monitor.source != self.client.get_input):
+                                    or monitor.source != client.get_input):
             monitor.stop()
             self._trigger_monitor = None
+            # Nothing would report the release of a press still waiting here.
+            self._trigger_events = queue.SimpleQueue()
             self._stop_hold()
         if wanted and self._trigger_monitor is None:
-            monitor = TriggerMonitor(self.client.get_input,
-                                     lambda event, name: self._trigger_events.put((event, name)))
+            events = self._trigger_events  # this monitor's own queue
+            monitor = TriggerMonitor(client.get_input,
+                                     lambda event, name: events.put((event, name)))
             monitor.set_triggers({name: buttons for name, (buttons, _mode) in self._triggers.items()})
             monitor.start()
             self._trigger_monitor = monitor
@@ -747,14 +751,27 @@ class KbmApp:
             if mode == "press" and self.player.running and self.player.name == name:
                 self.player.stop()  # pressed again while playing: stop
                 continue
-            self._play(name, loops=0 if mode == "hold" else 1)
-            if mode == "hold":
+            # Only a hold macro that really started is stopped by its release.
+            if self._play(name, loops=0 if mode == "hold" else 1) and mode == "hold":
                 self._hold_playing = name
 
     def _stop_hold(self):
-        if self._hold_playing is not None:
-            self._hold_playing = None
+        name, self._hold_playing = self._hold_playing, None
+        # Only its own macro: another one may have replaced it since.
+        if name is not None and self.player.running and self.player.name == name:
             self.player.stop()
+
+    def _set_triggers(self, triggers):
+        """Use new trigger settings; a held trigger whose macro was renamed,
+        removed or given other buttons or mode stops now, because its
+        release would no longer be recognized."""
+        hold = self._hold_playing
+        if hold is not None and triggers.get(hold) != self._triggers.get(hold):
+            self._stop_hold()
+        self._triggers = triggers
+        if self._trigger_monitor is not None:
+            self._trigger_monitor.set_triggers({name: buttons for name, (buttons, _mode)
+                                                in triggers.items()})
 
     # -- playback -----------------------------------------------------------------
 
@@ -762,22 +779,33 @@ class KbmApp:
         return self.recorder is not None
 
     def _play(self, name, loops=1):
+        """Start ``name``; True when it is playing now."""
         try:
             macro = self.macro if self.macro and self.macro.name == name else self.library.load(name)
         except (OSError, MacroFormatError) as exc:
             self._set_status("無法讀取巨集：{error}", error=exc)
-            return
+            return False
         if not macro.steps:
             self._set_status("「{name}」沒有任何步驟。", name=name)
-            return
-        if self.client is None or "desktop_input" not in self.client.granted:
+            return False
+        client = self.client  # read once: the connection thread may drop it
+        if client is None or "desktop_input" not in client.granted:
             self._set_status("尚未連接 S2P，或未允許「送出鍵盤／滑鼠」。")
-            return
+            return False
+        # Whatever plays next replaces a held trigger's macro, so letting go
+        # of that trigger must not stop the new one.
+        self._hold_playing = None
         if self.player.running:
             self.player.stop()
-        self.player.play(macro.steps, loops=loops, loop_gap_ms=self.settings.loop_gap_ms, name=name,
-                         on_finished=lambda done, error: self._finished.put((name, done, error)))
+        try:
+            self.player.play(macro.steps, loops=loops, loop_gap_ms=self.settings.loop_gap_ms,
+                             name=name,
+                             on_finished=lambda done, error: self._finished.put((name, done, error)))
+        except RuntimeError:  # the previous playback did not stop in time
+            self._set_status("播放中斷：{error}", error=self.tr("上一個巨集尚未停止。"))
+            return False
         self._set_status("播放中：{name}", name=name)
+        return True
 
     def play_selected(self):
         if self.macro is None:
@@ -897,12 +925,25 @@ class KbmApp:
         return dialog
 
     def _show_dialog(self, dialog, focus):
+        # A message over another dialog takes its grab; Tk does not give it
+        # back, so restore it, or the main window would accept clicks while
+        # that dialog is still open.
+        try:
+            previous = dialog.grab_current()
+        except KeyError:  # an open drop-down list: not a tkinter widget
+            previous = None
         center_window(dialog, dialog.master)
         dialog.deiconify()
         dialog.lift()
         dialog.grab_set()
         focus.focus_set()
         dialog.wait_window(dialog)
+        if previous is not None:
+            try:
+                if previous.winfo_exists():
+                    previous.grab_set()
+            except tk.TclError:
+                pass
 
     def _dialog_buttons(self, frame, row, accept, cancel):
         buttons = ttk.Frame(frame)
@@ -1029,6 +1070,18 @@ class KbmApp:
             return
         if not self._handle_window_requests():
             return
+        try:
+            self._tick_once()
+        finally:
+            # Even after an unexpected error: without the timer S2P's Open and
+            # quit requests would never be handled again.
+            try:
+                if not self._closed and self.root.winfo_exists():
+                    self._tick_job = self.root.after(50, self._tick)
+            except tk.TclError:
+                pass
+
+    def _tick_once(self):
         while True:
             try:
                 _name, _done, error = self._finished.get_nowait()
@@ -1051,9 +1104,9 @@ class KbmApp:
         self._update_trigger_monitor()
         self._handle_triggers()
         self._render()
-        self._tick_job = self.root.after(50, self._tick)
 
     def close(self):
+        self._closed = True
         try:
             self.stop_all()
         finally:

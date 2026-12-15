@@ -49,7 +49,6 @@ mapping layer map to the keyboard or mouse. A stick direction appears in the
 Source column as, for example, "Left stick ↑"; only the directions the stick's
 mode uses are listed (no diagonals in 4-way mode).
 
-
 | Output | Meaning |
 |---|---|
 | **Hardware** | Sent by the ESP32's USB keyboard or mouse |
@@ -69,10 +68,14 @@ the same explanation.
 ## 4. Background and closing
 
 - The X button only closes the window; the hardware output stays on.
-  Show it again by clicking its name in S2P's notification area menu or choosing **Open** in S2P's Extensions window.
-- To quit the tool, disable or remove it in S2P's Extensions window (S2P-XInput-Lite v0.8.4 or later), or close S2P.
+  Show it again by clicking its name in S2P's notification area menu or
+  choosing **Open** in S2P's Extensions window.
+- To quit the tool, disable or remove it in S2P's Extensions window, or close
+  S2P.
 - When the tool exits or crashes, S2P closes, or the ESP32 disconnects, S2P
   returns to injected output and the ESP32 releases every key.
+- After you click **Restart** in S2P or reconnect, the tool switches the
+  hardware output on again by itself while its box is checked.
 - The ESP32 also releases every key after 0.5 s without an update from S2P,
   so a key can never stay held down.
 - S2P-Joystick-Macro can run at the same time. It sends controller buttons,
@@ -93,6 +96,7 @@ mapping shows **Injected**:
 | Replug the ESP32 and click Restart in S2P | The ESP32 has not restarted since its setting changed: replug it, then click **Restart** in S2P |
 | The ESP32 keyboard/mouse was turned off (bridge_hid off) | Someone turned it off with a firmware command; send `bridge_hid on`, replug the ESP32 and click **Restart** |
 | Another extension tool is using the hardware output | Close the other tool, or uncheck its hardware output |
+| Sending to the ESP32 failed; untick and tick the box above to retry | The tool does not switch back by itself, so held keys do not jump between the two outputs. Untick and tick **Use hardware keyboard/mouse output**, or click **Restart** in S2P |
 | The ESP32 link was lost; back to injected output | Reconnect the ESP32 and click **Restart** in S2P; the tool turns the output on again by itself |
 
 ## 6. Notice

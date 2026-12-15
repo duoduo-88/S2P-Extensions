@@ -55,7 +55,9 @@ trigger button to **None** in S2P and the game never sees it.
 ## Running
 
 - The X button only closes the window; the tool and its triggers keep running.
-  Show it again by clicking its name in S2P's notification area menu or choosing **Open** in S2P's Extensions window. To quit the tool, disable or remove it in S2P's Extensions window (S2P-XInput-Lite v0.8.4 or later), or close S2P.
+  Show it again by clicking its name in S2P's notification area menu or
+  choosing **Open** in S2P's Extensions window. To quit the tool, disable or
+  remove it in S2P's Extensions window, or close S2P.
 - When the tool stops, closes or crashes, S2P releases every key it holds.
 - Only one copy runs at a time; S2P starts it in the background with the
   connection once it is enabled, and closes it together with S2P.

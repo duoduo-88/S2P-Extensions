@@ -5,7 +5,7 @@ import unittest
 
 import _paths  # noqa: F401
 
-from s2p_ext import AutoConnection, ProcessExitWatcher
+from s2p_ext import AutoConnection, ExtensionClient, ProcessExitWatcher, S2PError
 
 
 class HostWatcherTests(unittest.TestCase):
@@ -31,6 +31,108 @@ class HostWatcherTests(unittest.TestCase):
         self.assertTrue(watcher.start())
         watcher.stop()
         self.assertFalse(fired.wait(0.2))
+
+
+class SessionTests(unittest.TestCase):
+    def test_a_session_closed_during_a_request_is_a_connection_error(self):
+        client = ExtensionClient("test")
+
+        class Pipe:
+            closed = False
+
+            def write(self, data):
+                client._drop()  # another thread's close() gets in here
+
+            def read(self, size):
+                if self.closed:
+                    raise ValueError("I/O operation on closed file")
+
+            def close(self):
+                self.closed = True
+
+        client._pipe = Pipe()
+        # What AutoConnection and the tools catch; anything else ends their thread.
+        with self.assertRaises((OSError, ValueError)):
+            client.ping()
+
+    def connect_while(self, interrupt):
+        """Run ``interrupt(connection)`` during the first connect."""
+        clients, connecting, go_on = [], threading.Event(), threading.Event()
+
+        class Client:
+            welcome = None
+
+            def __init__(self, claim):
+                self.claim, self.connected = claim, False
+                clients.append(self)
+
+            def connect(self):
+                if len(clients) == 1:
+                    connecting.set()
+                    go_on.wait(2)
+                self.connected = True
+
+            def ping(self):
+                pass
+
+            def close(self):
+                self.connected = False
+
+        claims = ["old"]
+        connected = threading.Event()
+        connection = AutoConnection(lambda: Client(claims[0]), on_change=lambda state, _detail:
+                                    state == "connected" and connected.set())
+        self.addCleanup(connection.stop)
+        connection.start()
+        self.assertTrue(connecting.wait(2))
+        claims[0] = "new"
+        interrupt(connection, go_on)
+        return connection, clients, connected
+
+    def test_reconnect_during_a_connect_is_not_lost(self):
+        def interrupt(connection, go_on):
+            connection.reconnect()  # e.g. a stick claim given back at once
+            go_on.set()
+
+        connection, clients, connected = self.connect_while(interrupt)
+        self.assertTrue(connected.wait(2))
+        self.assertEqual(connection.client.claim, "new")
+        self.assertFalse(clients[0].connected)  # the outdated session was closed
+
+    def test_stop_during_a_connect_leaves_no_session(self):
+        def interrupt(connection, go_on):
+            threading.Timer(0.05, go_on.set).start()
+            connection.stop()
+
+        connection, clients, _connected = self.connect_while(interrupt)
+        self.assertIsNone(connection.client)
+        self.assertFalse(clients[0].connected)
+
+
+class RejectionRetryTests(unittest.TestCase):
+    def count_attempts(self, code, seconds=0.6):
+        attempts = []
+
+        class Refused:
+            def connect(self):
+                attempts.append(code)
+                raise S2PError(code)
+
+        connection = AutoConnection(Refused, retry_seconds=0.01, rejected_retry_seconds=0.25)
+        connection.PERMISSION_FAST_SECONDS = 0.1
+        connection.start()
+        threading.Event().wait(seconds)
+        connection.stop()
+        return len(attempts)
+
+    def test_missing_permission_is_retried_quickly_only_for_a_while(self):
+        # About 10 quick tries in the first 0.1 s, then one every 0.25 s; an
+        # endless quick retry would make about 60.
+        self.assertLess(self.count_attempts("permission_denied"), 30)
+        self.assertGreater(self.count_attempts("permission_denied"), 3)
+
+    def test_other_refusals_retry_slowly(self):
+        self.assertLessEqual(self.count_attempts("unauthorized"), 4)
 
 
 if __name__ == "__main__":

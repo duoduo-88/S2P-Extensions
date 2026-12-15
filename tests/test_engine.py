@@ -245,6 +245,16 @@ class TriggerMonitorTests(unittest.TestCase):
             ("press", "Dash"), ("release", "Dash"), ("press", "Dash"), ("release", "Dash"),
         ])
 
+    def test_a_new_monitor_goes_on_from_the_buttons_held_before(self):
+        def first_events(buttons):
+            monitor = engine.TriggerMonitor(
+                lambda: {}, lambda event, name: None, held=frozenset({"BACK", "Y"}))
+            monitor.set_triggers({"Dash": ("BACK", "Y")})
+            return monitor.process({"frame": 1, "buttons": buttons})
+
+        self.assertEqual(first_events(["BACK", "Y"]), [])  # still held: no new press
+        self.assertEqual(first_events(["BACK"]), [("release", "Dash")])  # let go meanwhile
+
     def test_the_largest_matching_combination_wins(self):
         frames = [[], ["BACK", "Y", "X"], []]
         fired = self.run_script(frames, {"Small": ("BACK", "Y"), "Big": ("BACK", "Y", "X")})

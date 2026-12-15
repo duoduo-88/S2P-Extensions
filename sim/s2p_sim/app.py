@@ -16,7 +16,7 @@ from s2p_ext.single_instance import SingleInstance
 from . import __version__
 from .i18n import NOTICE, Translator
 from .settings import AppSettings, data_directory
-from .sync import HardwareSync, output_route
+from .sync import TRANSPORT_REASONS, HardwareSync, output_route
 
 STICK_NAMES = {"LEFT": "左搖桿", "RIGHT": "右搖桿"}
 DIRECTION_ARROWS = {
@@ -62,7 +62,10 @@ REASON = {
     "in_use": "另一個擴充工具正在使用實體輸出",
     "transport_failed": "傳送到 ESP32 失敗，已改回軟體模擬",
     "transport_lost": "ESP32 連線中斷，已改回軟體模擬",
+    "keepalive_failed": "傳送到 ESP32 失敗，已改回軟體模擬",
 }
+# Shown instead of the reason while the tool waits after a transport failure.
+PAUSED_REASON = "傳送到 ESP32 失敗，已改回軟體模擬；重新勾選「使用實體鍵鼠輸出」即可再試"
 ROUTE_LABEL = {"hardware": "實體", "injected": "軟體模擬", "mixed": "部分軟體模擬"}
 COLORS = {"connected": "#138A36", "connecting": "#D97A00", "rejected": "#C62828"}
 
@@ -115,13 +118,16 @@ def bring_to_front(window):
         pass
 
 
-def output_text(status, connected):
+def output_text(status, connected, paused=False):
     """(source text, reason source text or "") for the output state line."""
     if not connected:
         return "等待 S2P-XInput-Lite…", ""
     if status and status.get("active"):
         return "實體輸出中：映射的按鍵從 ESP32 的 USB 鍵盤與滑鼠送出", ""
     reason = (status or {}).get("error") or (status or {}).get("reason") or ""
+    # Ticking the box again helps only while nothing else blocks the output.
+    if paused and (reason in TRANSPORT_REASONS or (status or {}).get("available")):
+        return "軟體模擬中：{reason}", PAUSED_REASON
     if not reason and status and not status.get("available"):
         if not status.get("firmware_supported"):
             reason = "firmware_unsupported"
@@ -304,7 +310,7 @@ class SimApp:
         self.connection_label.configure(text=f"● {text}", fg=COLORS.get(state, COLORS["connecting"]))
 
         status = snapshot.status
-        line, reason = output_text(status, snapshot.connected and snapshot.granted)
+        line, reason = output_text(status, snapshot.connected and snapshot.granted, snapshot.paused)
         self.output_label.configure(text=tr(line).format(reason=tr(reason)) if reason else tr(line))
         diagnostic = ""
         if status and status.get("firmware_supported"):
