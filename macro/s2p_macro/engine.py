@@ -8,7 +8,9 @@ import threading
 import time
 from contextlib import contextmanager
 
-from .model import MAX_STEP_MS, Step, canonical_buttons, events_to_steps
+from s2p_ext.live_steps import LiveSteps
+
+from .model import MAX_STEP_MS, MAX_STEPS, Step, canonical_buttons, events_to_steps
 
 HEARTBEAT_SECONDS = 0.25   # S2P clears silent input after 1 s
 POLL_SECONDS = 0.004        # ~250 Hz, at or above S2P's input report rate
@@ -77,7 +79,9 @@ class MacroRecorder:
         self._thread = None
         self._events = []
         self._end_time = None
+        self._live = LiveSteps(events_to_steps)
         self.error = None
+        self.limit_reached = False  # ended by itself at MAX_STEPS
         self.first_input_at = None
         # get_input returns S2P's latest report, not a queue.  S2P numbers its
         # reports, so a jump in "frame" across a stall (reads more than
@@ -113,7 +117,7 @@ class MacroRecorder:
         """Steps recorded so far, for showing the recording live."""
         events = list(self._events)  # appended by the recording thread
         end = self._end_time if self._end_time is not None else self._clock()
-        return events_to_steps(events, end, keep_trailing_neutral=True)
+        return self._live.update(events, end)
 
     def stop(self):
         self._stop.set()
@@ -145,6 +149,9 @@ class MacroRecorder:
                     state = state_from_input(reply, self._record_sticks, self._deadzone)
                     if last_state is None or not state.same_input(last_state):
                         if self._events or not state.is_neutral:
+                            if len(self._events) >= MAX_STEPS:
+                                self.limit_reached = True  # longer could not be opened
+                                break
                             if self.first_input_at is None:
                                 self.first_input_at = now
                             self._events.append((now, state))

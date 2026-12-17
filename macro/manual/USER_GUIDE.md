@@ -39,7 +39,7 @@ See [S2P-Extensions User Guide 2.2](../../manual/USER_GUIDE.md#22-permissions).
 ![The notice shown on first launch](assets/notice.png)
 
 The first launch shows a notice about responsibility and game rules. Choose
-**I understand** to start using the tool, or **Quit** to close it. The notice is
+**I understand** to start using the tool, or **Exit** to close it. The notice is
 not shown again after you accept it. If S2P starts the tool in the background
 before you have accepted, the notice still appears first.
 
@@ -126,7 +126,7 @@ controller.
    | **Press** (default) | Plays the macro the **Repeat** number of times. Press the combination again while it plays to stop. |
    | **Hold to repeat** | Repeats the macro for as long as you hold the combination, and stops the moment you let go of any of its buttons. **Repeat** is ignored; **Loop gap ms** still separates the repeats. |
 
-4. Make sure **Controller trigger** is checked (on by default).
+4. Make sure **Controller triggers** is checked (on by default).
 5. Use the combination on the controller. **Trigger** shows the combination,
    followed by **(hold to repeat)** for that option.
 
@@ -136,7 +136,7 @@ controller.
 - A combination can belong to only one macro. When several match at once, the
   one with the most buttons wins.
 - Triggers are not detected while recording. While one of the tool's dialogs
-  is open, such as **Edit step** or **Rename**, they start nothing, so the
+  is open, such as **Edit Step** or **Rename**, they start nothing, so the
   dialog always applies to the macro you opened it for.
 - Without **Allow reading controller state** in S2P, triggers do not work and
   **Now** says so.
@@ -154,7 +154,7 @@ Use the buttons below the step table:
 | **Delete** | Delete the selected steps. |
 | **Up** / **Down** | Move the selected step. |
 
-In the **Edit step** window you can set the duration, the buttons held, LT /
+In the **Edit Step** window you can set the duration, the buttons held, LT /
 RT (0–255) and both sticks (X, Y from −32768 to 32767). Every change is saved
 at once.
 
@@ -197,7 +197,7 @@ About 6 means 30 Hz, about 12 means 60 Hz, and all 20 means 144 Hz or more.
   **Delete** deletes it after confirmation.
 - **Export...** saves the selected macro as a JSON file to share or back up.
   **Import...** adds a macro from such a file; a name that already exists gets
-  a number added.
+  a number added, and a trigger that another macro already uses is cleared.
 - Macros are stored in the `macros\` folder next to `S2P-Joystick-Macro.exe`,
   and settings in `settings.json` in the same folder. Keep them when you
   upgrade.
@@ -225,8 +225,8 @@ About 6 means 30 Hz, about 12 means 60 Hz, and all 20 means 144 Hz or more.
 | The game misses short presses | Lengthen the orange steps (check **Game input rate**), or play at a lower **Speed**. |
 | A repeated button counts as one long press | Increase **Loop gap ms**. |
 | Stick moves are skipped | Another extension tool controls that stick; disable it or remove its stick use. |
-| The trigger does nothing | Check **Controller trigger**, set a combination with **Set Trigger...**, and allow reading controller state in S2P. Close any open dialog of the tool. |
+| The trigger does nothing | Check **Controller triggers**, set a combination with **Set Trigger...**, and allow reading controller state in S2P. Close any open dialog of the tool. |
 | The window does not appear | The tool is running in the background. Click its name in S2P's notification area menu, choose **Open** in S2P, or start the EXE again. |
 
-Connection messages such as **unauthorized** are explained in the
+Connection messages such as **not authorized** are explained in the
 [S2P-Extensions User Guide](../../manual/USER_GUIDE.md#5-troubleshooting).

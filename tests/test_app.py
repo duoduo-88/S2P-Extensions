@@ -5,6 +5,7 @@ import sys
 import tempfile
 import time
 import tkinter as tk
+from tkinter import ttk
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -12,6 +13,7 @@ from unittest.mock import patch
 import _paths  # noqa: F401
 
 from s2p_macro import app as app_module
+from s2p_macro import model as macro_model
 from s2p_macro.model import Macro, MacroLibrary, Step
 from s2p_macro.settings import AppSettings
 
@@ -57,6 +59,12 @@ class FakeConnection:
     def stop(self):
         pass
 
+
+
+def _all_widgets(widget):
+    yield widget
+    for child in widget.winfo_children():
+        yield from _all_widgets(child)
 
 
 class MacroAppTests(unittest.TestCase):
@@ -113,7 +121,7 @@ class MacroAppTests(unittest.TestCase):
         self.select("Stick")
         self.assertEqual(len(self.app.step_tree.get_children()), 2)
         self.assertEqual(self.app.step_tree.set("0", "buttons"), "A")
-        self.assertIn("2 steps", self.app.summary_label.cget("text"))
+        self.assertIn("Steps: 2", self.app.summary_label.cget("text"))
         self.pump(0.2)
         self.assertIn("Connected to S2P (input / read)", self.app.connection_label.cget("text"))
 
@@ -123,7 +131,7 @@ class MacroAppTests(unittest.TestCase):
         self.assertEqual([tree.item(item, "tags") for item in tree.get_children()],
                          [("short",), "", ("short",)])
         self.assertEqual(tree.set("1", "buttons"), "A + B")
-        self.assertEqual(self.app.short_label.cget("text"), "2 in orange: under 33 ms as played")
+        self.assertEqual(self.app.short_label.cget("text"), "Orange steps (2): under 33 ms as played")
         self.app.refresh_steps(steps=[Step(40, ("A",))])
         self.assertEqual(self.app.short_label.cget("text"), "")
 
@@ -135,7 +143,7 @@ class MacroAppTests(unittest.TestCase):
         # The recording ends with that step still short: now it is marked.
         self.app.refresh_steps(steps=[Step(40, ("A",)), Step(5, ("B",))])
         self.assertEqual(tree.item("1", "tags"), ("short",))
-        self.assertIn("1 in orange", self.app.short_label.cget("text"))
+        self.assertIn("Orange steps (1)", self.app.short_label.cget("text"))
 
     def test_game_input_rate_sets_the_short_step_limit(self):
         tree = self.app.step_tree
@@ -148,7 +156,7 @@ class MacroAppTests(unittest.TestCase):
         self.assertEqual(self.app.short_label.cget("text"), "")
         self.app.game_input_var.set("30 Hz")  # as picked in the list
         self.app.set_game_input_rate()
-        self.assertEqual(self.app.short_label.cget("text"), "2 in orange: under 66 ms as played")
+        self.assertEqual(self.app.short_label.cget("text"), "Orange steps (2): under 66 ms as played")
         self.assertEqual(AppSettings.load(self.data / "settings.json").game_input_hz, 30)
         self.app.toggle_language()
         self.assertEqual(self.app.game_input_var.get(), "30 Hz")
@@ -208,6 +216,7 @@ class MacroAppTests(unittest.TestCase):
     def test_finished_recording_reports_missed_frames(self):
         class Recorded:
             error = None
+            limit_reached = False
             frames_missed = 3
             frames_total = 120
 
@@ -216,7 +225,7 @@ class MacroAppTests(unittest.TestCase):
 
         self.app.recorder = Recorded()
         self.app._finish_recording()
-        self.assertIn("3/120 frames were missed", self.app.status_text)
+        self.assertIn("Missed 3 of 120 frames", self.app.status_text)
         Recorded.frames_missed = 0
         self.app.recorder = Recorded()
         self.app._finish_recording()
@@ -272,6 +281,125 @@ class MacroAppTests(unittest.TestCase):
         self.assertEqual(playing_client.states[1], (("B",), (0, 1000)))
         # After playback the claim is released for other tools.
         self.assertEqual(connection.claims, [("left",), ()])
+
+    @property
+    def folder_path(self):
+        return self.data
+
+    def use_trigger(self):
+        self.app.library.save(Macro("Combo", [Step(30)], trigger=("BACK", "Y")))
+        self.app.refresh_macro_list("Combo")
+
+    def test_an_imported_trigger_already_in_use_is_cleared(self):
+        self.use_trigger()
+        source = self.folder_path / "in.json"
+        MacroLibrary.write_file(self.app.macro, source)
+        with patch.object(app_module.filedialog, "askopenfilename", return_value=str(source)), \
+                patch.object(self.app, "_message") as message:
+            self.app.import_macro()
+        message.assert_called_once()
+        self.assertEqual(self.app.macro.trigger, ())
+        self.assertEqual(len(self.app._triggers), 1)
+
+    def test_a_locked_macro_shows_an_error(self):
+        self.select("Buttons")
+        error = PermissionError("in use")
+        with patch.object(MacroLibrary, "delete", side_effect=error), \
+                patch.object(MacroLibrary, "rename", side_effect=error), \
+                patch.object(app_module.messagebox, "askyesno", return_value=True), \
+                patch.object(self.app, "_ask_name", return_value="New"), \
+                patch.object(self.app, "_message") as message:
+            self.app.delete_macro()
+            self.app.rename_macro()
+        self.assertEqual([call.args for call in message.call_args_list], [
+            ("showerror", "Could not delete the macro: in use"),
+            ("showerror", "Could not rename the macro: in use"),
+        ])
+        self.assertIn("Buttons", self.app.macro_list.get(0, "end"))
+
+    def test_a_new_step_is_the_only_one_selected(self):
+        self.select("Buttons")
+        self.app.step_tree.selection_set("0")
+        with patch.object(self.app, "edit_step_dialog", return_value=Step(50, ("X",))):
+            self.app.add_step()
+        self.assertEqual(self.app._selected_steps(), [1])  # Edit must open this one
+
+    def test_errors_from_s2p_are_shown_in_the_selected_language(self):
+        self.app._on_finished(0, OSError(22, "Invalid argument"))
+        self.app._tick_once()  # not a timed pump: a busy machine may skip the tick
+        self.assertIn("Playback interrupted: the connection to S2P was lost",
+                      self.app.status_label.cget("text"))
+        self.app.toggle_language()
+        self.app._tick_once()
+        self.assertIn("播放中斷：與 S2P 的連線已中斷", self.app.status_label.cget("text"))
+
+    def test_the_step_limit_blocks_new_steps_and_export_shows_errors(self):
+        self.select("Buttons")
+        with patch.object(app_module, "MAX_STEPS", 2), \
+                patch.object(self.app, "edit_step_dialog") as dialog, \
+                patch.object(self.app, "_message") as message:
+            self.app.add_step()
+        dialog.assert_not_called()
+        self.assertEqual(message.call_args.args, ("showinfo", "a macro can have at most 2 steps"))
+        self.app.macro.steps.append(Step(10))
+        target = self.data / "out.json"
+        with patch.object(macro_model, "MAX_STEPS", 2), \
+                patch.object(app_module.filedialog, "asksaveasfilename", return_value=str(target)), \
+                patch.object(self.app, "_message") as message:
+            self.app.export_macro()
+        self.assertEqual(message.call_args.args, (
+            "showerror", "Could not save the macro: a macro can have at most 2 steps"))
+        self.assertFalse(target.exists())
+
+    def test_a_withdrawn_permission_is_not_called_a_refused_connection(self):
+        text = self.app._link_error(app_module.S2PError("permission_denied", "no"))
+        self.assertEqual(text, "S2P withdrew a permission this needs")
+
+    def test_the_smallest_window_cuts_no_label(self):
+        root = self.root
+        root.deiconify()
+        for language in ("en", "zh"):
+            if self.app.settings.language != language:
+                self.app.toggle_language()
+            width, height = root.minsize()
+            root.geometry(f"{width}x{height}")
+            root.update()
+            for widget in _all_widgets(root):
+                if isinstance(widget, (ttk.Label, ttk.Button, ttk.Checkbutton)) and widget.winfo_ismapped():
+                    self.assertGreaterEqual(widget.winfo_width() + 1, widget.winfo_reqwidth(),
+                                            (language, widget.cget("text")))
+
+    def test_every_refusal_fits_its_label(self):
+        app = self.app
+        self.root.deiconify()
+        for _language in range(2):
+            self.root.update()
+            for code in app_module.REJECT_REASON:
+                app._connection_state = ("rejected", code)
+                app._render_connection()
+                self.root.update_idletasks()
+                label = app.connection_label
+                fits = tk.Label(self.root, text=label.cget("text"), justify="left",
+                                wraplength=label.cget("wraplength"))
+                self.assertLessEqual(fits.winfo_reqheight(), label.winfo_reqheight(), code)
+                self.assertLessEqual(fits.winfo_reqwidth(), label.winfo_width() + 1, code)
+                fits.destroy()
+            app.toggle_language()
+
+    def test_a_recording_adds_rows_without_redrawing_the_others(self):
+        app, inserted = self.app, []
+        insert = app.step_tree.insert
+        steps = [Step(20, ("A",) if number % 2 else ("B",)) for number in range(5)]
+        app.refresh_steps(steps=[])
+        with patch.object(app.step_tree, "insert", side_effect=lambda *args, **options: (
+                inserted.append(options["iid"]), insert(*args, **options))[1]):
+            for count in range(1, 6):
+                app.refresh_steps(steps=steps[:count], follow=True)
+        self.assertEqual(inserted, ["0", "0", "1", "1", "2", "2", "3", "3", "4"])
+        self.assertEqual([app.step_tree.set(row, "start") for row in app.step_tree.get_children()],
+                         ["0.000", "0.020", "0.040", "0.060", "0.080"])
+        self.assertIn("Orange steps (4)", app.short_label.cget("text"))
+        self.assertIn("Steps: 5, total: 0.10 s", app.summary_label.cget("text"))
 
     def test_recording_shows_steps_live_and_lists_the_new_macro(self):
         client = self.app.connection.client

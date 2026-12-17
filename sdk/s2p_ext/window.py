@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import sys
 import tkinter as tk
 
@@ -59,6 +60,40 @@ def bring_to_front(window):
         user32.SetForegroundWindow(hwnd)
     except (AttributeError, OSError, ValueError, tk.TclError):
         pass
+
+
+_window_lookup = None
+
+
+def _user32_lookup():
+    """WindowFromPoint and GetWindowThreadProcessId, set up once."""
+    global _window_lookup
+    if _window_lookup is None:
+        import ctypes
+        from ctypes import wintypes
+
+        user32 = ctypes.WinDLL("user32")  # an instance of its own for the argtypes
+        user32.WindowFromPoint.argtypes = (wintypes.POINT,)
+        user32.WindowFromPoint.restype = wintypes.HWND
+        user32.GetWindowThreadProcessId.argtypes = (wintypes.HWND, ctypes.POINTER(wintypes.DWORD))
+        _window_lookup = (user32.WindowFromPoint, user32.GetWindowThreadProcessId)
+    return _window_lookup
+
+
+def own_window_at(x, y):
+    """True when the window visible at this physical screen point is one of
+    this process: not when it is hidden or another window covers it."""
+    if sys.platform != "win32":
+        return False
+    import ctypes
+    from ctypes import wintypes
+
+    window_from_point, window_process = _user32_lookup()
+    process = wintypes.DWORD()
+    window = window_from_point(wintypes.POINT(int(x), int(y)))
+    if window:
+        window_process(window, ctypes.byref(process))
+    return process.value == os.getpid()
 
 
 def enable_dpi_awareness():

@@ -55,6 +55,22 @@ class SessionTests(unittest.TestCase):
         with self.assertRaises((OSError, ValueError)):
             client.ping()
 
+    def test_closing_while_another_thread_drops_the_pipe_is_silent(self):
+        class Pipe:
+            def write(self, data):
+                raise ValueError("write to closed file")
+
+            def close(self):
+                pass
+
+        client = ExtensionClient("test")
+        client._pipe = Pipe()
+        client.close()  # used to keep a tool from quitting
+        self.assertFalse(client.connected)
+        client._pipe = Pipe()
+        with self.assertRaises(ConnectionError):
+            client.release_all()
+
     def connect_while(self, interrupt):
         """Run ``interrupt(connection)`` during the first connect."""
         clients, connecting, go_on = [], threading.Event(), threading.Event()

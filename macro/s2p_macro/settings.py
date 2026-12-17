@@ -43,7 +43,7 @@ class AppSettings:
     @classmethod
     def load(cls, path):
         try:
-            data = json.loads(Path(path).read_text(encoding="utf-8"))
+            data = json.loads(Path(path).read_text(encoding="utf-8-sig"))
         except (OSError, ValueError):
             return cls()
         if not isinstance(data, dict):

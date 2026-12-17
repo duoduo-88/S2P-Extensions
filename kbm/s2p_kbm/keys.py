@@ -4,6 +4,8 @@ Keyboard names are S2P's keyboard mapping names (``desktop_output.VK_KEYS``):
 the tool sends them to S2P, which presses them through its own output.
 """
 
+from s2p_ext.messages import UserMessageError
+
 MODIFIER_KEYS = ("CTRL", "SHIFT", "ALT", "WIN")
 KEY_ORDER = (
     *MODIFIER_KEYS,
@@ -42,18 +44,23 @@ VK_TO_KEY = {
 }
 
 
-def canonical(names, order, label):
-    """Validated names in display order; ValueError names the unknown ones."""
+UNKNOWN_KEY = "未知的按鍵：{names}"
+UNKNOWN_MOUSE = "未知的滑鼠按鍵：{names}"
+UNKNOWN_TRIGGER = "未知的觸發鍵：{names}"
+
+
+def canonical(names, order, unknown_text):
+    """Validated names in display order; a ValueError names the unknown ones."""
     wanted = {str(name).strip().upper() for name in names if str(name).strip()}
     unknown = wanted.difference(order)
     if unknown:
-        raise ValueError(f"unknown {label}: {', '.join(sorted(unknown))}")
+        raise UserMessageError(unknown_text, names=", ".join(sorted(unknown)))
     return tuple(name for name in order if name in wanted)
 
 
 def parse_keys(text):
     """``"CTRL+C"`` -> ``("CTRL", "C")``; ValueError for unknown names."""
-    return canonical(str(text or "").replace(",", "+").split("+"), KEY_ORDER, "key")
+    return canonical(str(text or "").replace(",", "+").split("+"), KEY_ORDER, UNKNOWN_KEY)
 
 
 def format_keys(keys):

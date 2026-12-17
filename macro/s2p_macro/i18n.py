@@ -1,6 +1,28 @@
 """Traditional Chinese source strings with English translations."""
 
 EN = {
+    # errors in a macro file or an entered value
+    "「{label}」必須是 {low} 到 {high} 的整數": "{label} must be a whole number from {low} to {high}",
+    "持續時間": "Duration",
+    "巨集最多 {limit} 步": "a macro can have at most {limit} steps",
+    "步驟格式錯誤": "a step is not in the right format",
+    "觸發鍵格式錯誤": "the trigger is not in the right format",
+    "不支援的巨集版本：{version}": "unsupported macro version: {version}",
+    "缺少巨集版本": "the macro version is missing",
+    "缺少巨集名稱": "the macro name is missing",
+    "不是有效的 JSON 檔案": "not a valid JSON file",
+    "巨集檔案格式錯誤": "the macro file is not in the right format",
+    "與 S2P 的連線已中斷": "the connection to S2P was lost",
+    "無法重新命名巨集：{error}": "Could not rename the macro: {error}",
+    "無法刪除巨集：{error}": "Could not delete the macro: {error}",
+    "觸發鍵與「{name}」相同，已清除匯入巨集的觸發鍵。": (
+        "\"{name}\" already uses the same trigger, so the imported macro's trigger was cleared."
+    ),
+    "未知的按鍵：{names}": "unknown button(s): {names}",
+    "不是 S2P-Joystick-Macro 的巨集檔案": "not an S2P-Joystick-Macro file",
+    "「{label}」必須有 X 與 Y 兩個數值": "{label} must have two values, X and Y",
+    "已達 {limit} 步上限，錄製自動結束。": "Recording ended by itself at the limit of {limit} steps.",
+    # window
     "連線": "Connection",
     "等待 S2P-XInput-Lite…": "Waiting for S2P-XInput-Lite…",
     "已連接 S2P（{permissions}）": "Connected to S2P ({permissions})",
@@ -22,17 +44,17 @@ EN = {
     "按鍵": "Buttons",
     "左搖桿": "Left stick",
     "右搖桿": "Right stick",
-    "共 {count} 步，總長 {seconds:.2f} 秒": "{count} steps, {seconds:.2f} s total",
-    "橘色 {short} 步：播放時短於 {ms} ms": "{short} in orange: under {ms} ms as played",
-    "橘色 {short} 步與循環間隔：播放時短於 {ms} ms": (
-        "{short} in orange and the loop gap: under {ms} ms as played"
+    "共 {count} 步，總長 {seconds:.2f} 秒": "Steps: {count}, total: {seconds:.2f} s",
+    "{short} 個橘色步驟：播放時短於 {ms} ms": "Orange steps ({short}): under {ms} ms as played",
+    "{short} 個橘色步驟與循環間隔：播放時短於 {ms} ms": (
+        "Orange steps ({short}) and loop gap: under {ms} ms as played"
     ),
     "循環間隔：播放時短於 {ms} ms": "Loop gap: under {ms} ms as played",
     "{rate} 為 {ms} ms": "{ms} ms at {rate}",
-    "遊戲每秒讀取輸入 {rate}，速度 {speed:g}x：每個步驟建議至少 {ms} ms，太短可能讀不到。": (
+    "遊戲讀取頻率 {rate}，速度 {speed:g}x：每個步驟建議至少 {ms} ms，太短可能讀不到。": (
         "The game reads input at {rate}; at {speed:g}x keep each step at least {ms} ms."
     ),
-    "遊戲讀取輸入": "Game input rate",
+    "遊戲讀取頻率": "Game input rate",
     (
         "遊戲每秒讀取手把幾次，不一定等於畫面 FPS；例如格鬥遊戲常固定每秒 60 次。\n\n"
         "播放時短於下列長度的步驟會以橘色標示：{limits}。\n\n"
@@ -60,8 +82,7 @@ EN = {
     "● 錄製中…": "● Recording…",
     "正在取得搖桿控制權…": "Taking control of the sticks…",
     "錄製搖桿": "Record sticks",
-    "啟用手把觸發": "Controller trigger",
-    "顯示": "Show",
+    "啟用手把觸發": "Controller triggers",
     "視窗已關閉，S2P-Joystick-Macro 仍在背景執行，手把觸發仍然有效。\n"
     "要再開啟，請在 S2P 系統匣選單點工具名稱，或在擴充工具視窗按「開啟」；在擴充工具停用它就會結束。": (
         "The window is closed, but S2P-Joystick-Macro keeps running in the background "
@@ -76,12 +97,12 @@ EN = {
         "Hold these controller buttons together to play \"{name}\"."
     ),
     "按一下：依重複次數播放，播放中再按一次停止": (
-        "Press: play it the Repeat number of times; press again while it plays to stop"
+        "Press: play as many times as Repeat is set to; press again while playing to stop"
     ),
-    "按住連發：按住時不停重複播放，放開立即停止": (
-        "Hold to repeat: repeat it while held; stop the moment you let go"
+    "按住時重複：按住時不停重複播放，放開立即停止": (
+        "Hold to repeat: repeat while held; stop as soon as you let go"
     ),
-    "（按住連發）": " (hold to repeat)",
+    "（按住時重複）": " (hold to repeat)",
     "觸發鍵仍會傳給遊戲，請選擇遊戲中用不到的組合（建議兩個以上按鍵，例如 BACK + R_STK）。": (
         "Trigger buttons still reach the game, so pick a combination the game does not use "
         "(two or more buttons, for example BACK + R_STK)."
@@ -96,17 +117,17 @@ EN = {
     "循環間隔 ms": "Loop gap ms",
     "就緒": "Ready",
     "錄製中：等待第一個輸入…": "Recording: waiting for the first input…",
-    "錄製中：{seconds:.1f} 秒，{count} 次變化": "Recording: {seconds:.1f} s, {count} changes",
+    "錄製中：{seconds:.1f} 秒，{count} 次變化": "Recording: {seconds:.1f} s, changes: {count}",
     "錄製中：{seconds:.1f} 秒，{count} 次變化，未讀到 {missed} 幀": (
-        "Recording: {seconds:.1f} s, {count} changes, {missed} frames missed"
+        "Recording: {seconds:.1f} s, changes: {count}, missed frames: {missed}"
     ),
     "錄製時未讀到 {missed}/{total} 幀，極短的變化可能沒錄到。": (
-        "{missed}/{total} frames were missed while recording; very short changes may be lost."
+        "Missed {missed} of {total} frames while recording; very short changes may be lost."
     ),
     "播放中：第 {loop} 次，第 {step}/{total} 步": "Playing: pass {loop}, step {step}/{total}",
-    "播放完成（{loops} 次）": "Playback finished ({loops} passes)",
+    "播放完成（{loops} 次）": "Playback finished (passes: {loops})",
     "播放已停止": "Playback stopped",
-    "已錄製「{name}」，共 {count} 步": "Recorded \"{name}\" with {count} steps",
+    "已錄製「{name}」，共 {count} 步": "Recorded \"{name}\" (steps: {count})",
     "沒有錄到任何輸入。": "No input was recorded.",
     "錄製中斷：{error}": "Recording interrupted: {error}",
     "播放中斷：{error}": "Playback interrupted: {error}",
@@ -129,30 +150,34 @@ EN = {
     "無法儲存巨集：{error}": "Could not save the macro: {error}",
     "巨集檔案": "Macro files",
     "所有檔案": "All files",
-    "編輯步驟": "Edit step",
+    "編輯步驟": "Edit Step",
     "持續時間（ms）": "Duration (ms)",
     "可勾選多個按鍵，代表同時按住。": "Check several buttons to hold them together.",
     "左搖桿 X / Y": "Left stick X / Y",
+    "左搖桿 X": "Left stick X",
+    "左搖桿 Y": "Left stick Y",
+    "右搖桿 X": "Right stick X",
+    "右搖桿 Y": "Right stick Y",
     "右搖桿 X / Y": "Right stick X / Y",
     "確定": "OK",
     "取消": "Cancel",
     "步驟無效：{error}": "Invalid step: {error}",
-    "遊戲每秒讀取輸入 {rate}：每個步驟建議至少 {ms} ms，太短可能讀不到。": (
+    "遊戲讀取頻率 {rate}：每個步驟建議至少 {ms} ms，太短可能讀不到。": (
         "The game reads input at {rate}: keep each step at least {ms} ms."
     ),
     "使用聲明": "Notice",
     "我已了解": "I understand",
-    "結束": "Quit",
+    "結束": "Exit",
     "提示：Esc 可立即停止播放。使用前請確認遊戲與服務規範，使用後果由使用者自行負責。": (
         "Tip: Esc stops playback immediately. Check game and service rules before use; you are "
         "responsible for how you use this tool."
     ),
-    "重複的權限設定或衝突": "permission or conflict",
     "未授權（請先把此工具加入 S2P 的擴充工具清單）": (
-        "unauthorized (add this tool to S2P's Extensions list first)"
+        "not authorized (add this tool to S2P's Extensions list first)"
     ),
-    "與其他擴充工具搶同一支搖桿": "another extension tool controls the same stick",
+    "搖桿已由其他擴充工具控制": "another extension tool already controls the stick",
     "S2P 未給予任何權限": "S2P granted no permission",
+    "S2P 已收回此操作需要的權限": "S2P withdrew a permission this needs",
     "已在 S2P 中手動中斷": "disconnected manually in S2P",
     "此工具已有另一份在執行": "another copy of this tool is running",
     "協定版本不相容": "incompatible protocol version",
@@ -173,7 +198,7 @@ NOTICE = {
             "在不允許的情況下使用，可能導致帳號受限。",
             "本工具不包含任何規避反作弊系統的功能。",
             "隨時可按 Esc 或「停止」結束播放。",
-            "本工具停止、關閉或當機時，S2P 會立即釋放它的所有輸入。",
+            "本工具停止、關閉或當機時，S2P 會立即放開它按住的所有輸入。",
         ),
     },
     "en": {

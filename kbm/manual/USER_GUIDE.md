@@ -24,7 +24,8 @@ real keyboard.
 ![S2P-KBM-Macro with a macro selected; its 20 ms clicks are shown in orange](assets/main.png)
 
 1. Under **Macros**, choose **New** and give it a name. **Import...** and **Export...**
-   share macros as JSON files.
+   share macros as JSON files; an imported trigger that another macro already uses
+   is cleared.
 2. Build the steps in either way:
    - **By hand**: **New** under **Steps** opens the step editor. **Keys** are
      joined with `+` (for example `CTRL+C`, `SHIFT+F1`, `SPACE`); leave it empty
@@ -79,7 +80,7 @@ count how often the game reacts. About 6 reactions means 30 Hz, about 12 means
 | Mode | Behaviour |
 |---|---|
 | **Press** | Plays the macro once. Pressing the buttons again while it plays stops it. |
-| **Hold** | Repeats while the buttons are held, pausing **Repeat gap ms** (all keys up) after each play, and stops as soon as they are let go. |
+| **Hold to repeat** | Repeats while the buttons are held, pausing **Repeat gap ms** (all keys up) after each play, and stops as soon as they are let go. |
 
 Triggers use the controller's own buttons, before S2P's mapping (`A B X Y L R
 ZL ZR MINUS PLUS L_STK R_STK HOME CAPT C UP DOWN LEFT RIGHT GL GR`). Map a

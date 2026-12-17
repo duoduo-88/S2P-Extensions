@@ -13,14 +13,26 @@ from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 from tkinter import font as tkfont
 
-from s2p_ext import AutoConnection, ExtensionClient
+from s2p_ext import AutoConnection, ExtensionClient, S2PError
 from s2p_ext.help_tip import HelpTip
+from s2p_ext.messages import error_text
 from s2p_ext.single_instance import SingleInstance
 
 from . import __version__
 from .engine import MacroPlayer, MacroRecorder, TriggerMonitor
 from .i18n import NOTICE, Translator
-from .model import BUTTON_ORDER, Macro, MacroFormatError, MacroLibrary, Step
+from .model import (
+    BUTTON_ORDER,
+    MAX_STEP_MS,
+    MAX_STEPS,
+    MIN_STEP_MS,
+    Macro,
+    MacroFormatError,
+    MacroLibrary,
+    TOO_MANY_STEPS,
+    Step,
+    parse_int,
+)
 from .settings import GAME_INPUT_RATES, SPEEDS, AppSettings, data_directory
 
 APP_NAME = "S2P-Joystick-Macro"  # product name; never translated
@@ -28,13 +40,15 @@ APP_TITLE = f"{APP_NAME} v{__version__}"
 ASSETS = Path(__file__).resolve().parent / "assets"
 REJECT_REASON = {
     "unauthorized": "未授權（請先把此工具加入 S2P 的擴充工具清單）",
-    "conflict": "與其他擴充工具搶同一支搖桿",
+    "conflict": "搖桿已由其他擴充工具控制",
     "permission_denied": "S2P 未給予任何權限",
     "user_disconnected": "已在 S2P 中手動中斷",
     "already_connected": "此工具已有另一份在執行",
     "unsupported_protocol": "協定版本不相容",
 }
 STICK_LABEL = {"left": "左搖桿", "right": "右搖桿"}
+# Named in "Edit Step" errors: each box on its own, not the row's label.
+FIELD_LABEL = {"lt": "LT", "rt": "RT", "lx": "左搖桿 X", "ly": "左搖桿 Y", "rx": "右搖桿 X", "ry": "右搖桿 Y"}
 COLORS = {"connected": "#138A36", "connecting": "#D97A00", "rejected": "#C62828"}
 STICK_CLAIM_TIMEOUT = 3.0
 # Steps shorter than the selected game input rate's GAME_INPUT_RATES value may
@@ -55,6 +69,14 @@ INSTANCE_EVENT = "Local\\S2P-Joystick-Macro.Show"
 def started_in_background():
     """S2P starts enabled tools with the connection; then stay hidden."""
     return os.environ.get(BACKGROUND_ENV) == "1" or "--background" in sys.argv[1:]
+
+
+def _set_minsize(root, width, height):
+    """Never narrower than the widest row of this language needs (every
+    label and button readable), and ``height`` plus the second line of the
+    connection status, so the smallest window keeps its step rows."""
+    line = tkfont.nametofont("TkDefaultFont").metrics("linespace")
+    root.minsize(max(width, root.winfo_reqwidth()), height + line)
 
 
 def center_window(window, parent=None):
@@ -149,12 +171,11 @@ class MacroApp:
         self._play_warning = ()
         self._tick_job = None
         self._shown_steps = []
+        self._following = False  # _shown_steps is the recording's settled part
+        self._shown_ms = 0
         self.scale = max(1.0, root.winfo_fpixels("1i") / 96.0)
         root.title(APP_TITLE)
         self._set_window_icon()
-        # 480 px plus the Game input rate row, so the smallest window still
-        # shows as many step rows as before that row was added.
-        root.minsize(int(640 * self.scale), int(512 * self.scale))
         # X only closes the window: the tool keeps running (and connected), so
         # controller triggers still work, and S2P's tray menu or Open shows it.
         root.protocol("WM_DELETE_WINDOW", self.hide_window)
@@ -319,7 +340,7 @@ class MacroApp:
         # Own line so it stays readable at the minimum window width.
         rate_row = ttk.Frame(steps)
         rate_row.grid(row=2, column=0, columnspan=2, sticky="ew", pady=(6, 0))
-        ttk.Label(rate_row, text=tr("遊戲讀取輸入")).pack(side="left")
+        ttk.Label(rate_row, text=tr("遊戲讀取頻率")).pack(side="left")
         self._rate_labels = {hz: self._rate_label(hz) for hz in GAME_INPUT_RATES}
         self.game_input_var = tk.StringVar(value=self._rate_labels[self.settings.game_input_hz])
         rate_box = ttk.Combobox(
@@ -402,13 +423,15 @@ class MacroApp:
         status = ttk.LabelFrame(body, text=tr("狀態"), padding=8)
         status.grid(row=2, column=1, sticky="ew", pady=(8, 0))
         status.columnconfigure(1, weight=1)
-        ttk.Label(status, text=tr("連線")).grid(row=0, column=0, sticky="w")
-        self.connection_label = tk.Label(status, text="", anchor="w")
-        self.connection_label.grid(row=0, column=1, sticky="w", padx=(8, 0))
-        ttk.Button(
+        ttk.Label(status, text=tr("連線")).grid(row=0, column=0, sticky="nw")
+        # Two lines: some refusals do not fit on one.
+        self.connection_label = tk.Label(status, text="", anchor="nw", justify="left", height=2)
+        self.connection_label.grid(row=0, column=1, sticky="nw", padx=(8, 0))
+        self.language_button = ttk.Button(
             status, text="En" if self.settings.language == "zh" else "中",
             width=4, command=self.toggle_language,
-        ).grid(row=0, column=2, sticky="e")
+        )
+        self.language_button.grid(row=0, column=2, sticky="ne")
         ttk.Label(status, text=tr("目前")).grid(row=1, column=0, sticky="nw", pady=(4, 0))
         # Room for three lines (status, play warning, trigger note) is kept
         # even when empty, so status changes never re-flow the window.
@@ -419,14 +442,27 @@ class MacroApp:
         self.status_label.grid(row=1, column=1, columnspan=2, sticky="new", padx=(8, 0), pady=(4, 0))
         line = tkfont.nametofont("TkDefaultFont").metrics("linespace")
         status.rowconfigure(1, minsize=line * 3 + self._px(4))
-        ttk.Label(
+        self.tip_label = ttk.Label(
             status, foreground="#666666",
             text=tr("提示：Esc 可立即停止播放。使用前請確認遊戲與服務規範，使用後果由使用者自行負責。"),
             wraplength=self._px(500), justify="left",
-        ).grid(row=2, column=0, columnspan=3, sticky="w", pady=(4, 0))
+        )
+        self.tip_label.grid(row=2, column=0, columnspan=3, sticky="w", pady=(4, 0))
+        status.bind("<Configure>", lambda _event: self.root.after_idle(self._wrap_status))
 
         self.refresh_macro_list(self.settings.last_macro)
         self._render_connection()
+
+    def _wrap_status(self):
+        """Wrap the status texts at the width they have in this window."""
+        if not self.connection_label.winfo_exists():
+            return
+        inner = self.connection_label.master.winfo_width() - self._px(20)  # padding and border
+        text = inner - self.connection_label.winfo_x() + self._px(8)
+        self.connection_label.configure(
+            wraplength=max(self._px(120), text - self.language_button.winfo_reqwidth() - self._px(8)))
+        self.status_label.configure(wraplength=max(self._px(120), text))
+        self.tip_label.configure(wraplength=max(self._px(120), inner))
 
     def hide_window(self):
         """Close only the window; quit when S2P could not show it again."""
@@ -508,6 +544,7 @@ class MacroApp:
         """
         root = self.root
         root.update_idletasks()
+        _set_minsize(root, self._px(640), self._px(512))
         width = max(root.winfo_width(), root.winfo_reqwidth())
         height = max(root.winfo_height(), root.winfo_reqheight())
         root.geometry(f"{width}x{height}")
@@ -636,9 +673,9 @@ class MacroApp:
         short = getattr(self, "_short_steps", 0)
         gap_short = self._loop_gap_plays_short()
         if short and gap_short:
-            text = self.tr("橘色 {short} 步與循環間隔：播放時短於 {ms} ms")
+            text = self.tr("{short} 個橘色步驟與循環間隔：播放時短於 {ms} ms")
         elif short:
-            text = self.tr("橘色 {short} 步：播放時短於 {ms} ms")
+            text = self.tr("{short} 個橘色步驟：播放時短於 {ms} ms")
         elif gap_short:
             text = self.tr("循環間隔：播放時短於 {ms} ms")
         else:
@@ -718,7 +755,7 @@ class MacroApp:
             try:
                 self.macro = self.library.load(name)
             except (OSError, MacroFormatError) as exc:
-                self._message("showerror", self.tr("無法讀取巨集：{error}").format(error=exc))
+                self._message("showerror", self.tr("無法讀取巨集：{error}").format(error=error_text(exc, self.tr)))
             else:
                 self.settings.last_macro = name
                 self._persist_settings()
@@ -729,7 +766,7 @@ class MacroApp:
         trigger = self.macro.trigger if self.macro else ()
         text = " + ".join(trigger) if trigger else self.tr("未設定")
         if trigger and self.macro.trigger_mode == "hold":
-            text += self.tr("（按住連發）")
+            text += self.tr("（按住時重複）")
         self.trigger_label.configure(text=text, foreground="" if trigger else "#888888")
 
     def edit_trigger(self):
@@ -756,7 +793,7 @@ class MacroApp:
         modes.grid(row=2, column=0, sticky="w", pady=(10, 0))
         for row, (value, label) in enumerate((
             ("press", "按一下：依重複次數播放，播放中再按一次停止"),
-            ("hold", "按住連發：按住時不停重複播放，放開立即停止"),
+            ("hold", "按住時重複：按住時不停重複播放，放開立即停止"),
         )):
             ttk.Radiobutton(modes, text=tr(label), value=value, variable=mode).grid(
                 row=row, column=0, sticky="w", pady=1)
@@ -793,8 +830,9 @@ class MacroApp:
     def _save_macro(self):
         try:
             self.library.save(self.macro)
-        except OSError as exc:
-            self._message("showerror", self.tr("無法儲存巨集：{error}").format(error=exc))
+        except (OSError, MacroFormatError) as exc:
+            self._message("showerror", self.tr("無法儲存巨集：{error}").format(
+                error=error_text(exc, self.tr)))
 
     def _ask_name(self, initial=""):
         tr = self.tr
@@ -822,7 +860,8 @@ class MacroApp:
         name = result[0] if result else ""
         if not name:
             return None
-        if name != initial and self.library.exists(name):
+        same = initial and self.library.same_file(name, initial)  # for example only a -> A
+        if not same and self.library.exists(name):
             self._message("showwarning", tr("已有同名巨集。"))
             return None
         return name
@@ -848,7 +887,12 @@ class MacroApp:
             return
         name = self._ask_name(self.macro.name)
         if name and name != self.macro.name:
-            self.library.rename(self.macro.name, name)
+            try:
+                self.library.rename(self.macro.name, name)
+            except (OSError, MacroFormatError) as exc:
+                self._message("showerror", self.tr("無法重新命名巨集：{error}").format(
+                    error=error_text(exc, self.tr)))
+                return
             self.refresh_macro_list(name)
 
     def delete_macro(self):
@@ -860,7 +904,11 @@ class MacroApp:
                 parent=self.root,
             )
         if confirmed:
-            self.library.delete(self.macro.name)
+            try:
+                self.library.delete(self.macro.name)
+            except OSError as exc:
+                self._message("showerror", self.tr("無法刪除巨集：{error}").format(error=exc))
+                return
             self.refresh_macro_list()
 
     def import_macro(self):
@@ -876,9 +924,15 @@ class MacroApp:
         try:
             macro = MacroLibrary.load_file(path)
         except (OSError, MacroFormatError) as exc:
-            self._message("showerror", self.tr("無法讀取巨集：{error}").format(error=exc))
+            self._message("showerror", self.tr("無法讀取巨集：{error}").format(error=error_text(exc, self.tr)))
             return
         macro.name = self._unique_name(macro.name)
+        for other, buttons in self._triggers.items():
+            if macro.trigger and set(buttons) == set(macro.trigger):
+                # Only one of two macros with the same trigger would ever play.
+                macro.trigger, macro.trigger_mode = (), "press"
+                self._message("showinfo", self.tr(
+                    "觸發鍵與「{name}」相同，已清除匯入巨集的觸發鍵。").format(name=other))
         self.macro = macro
         self._save_macro()
         self.refresh_macro_list(macro.name)
@@ -895,8 +949,9 @@ class MacroApp:
         if path:
             try:
                 MacroLibrary.write_file(self.macro, path)
-            except OSError as exc:
-                self._message("showerror", self.tr("無法儲存巨集：{error}").format(error=exc))
+            except (OSError, MacroFormatError) as exc:
+                self._message("showerror", self.tr("無法儲存巨集：{error}").format(
+                    error=error_text(exc, self.tr)))
 
     # -- steps --------------------------------------------------------------------
 
@@ -914,31 +969,44 @@ class MacroApp:
         tree = self.step_tree
         steps = list(self.macro.steps if self.macro else []) if steps is None else list(steps)
         shown = self._shown_steps
-        keep = 0
-        while keep < min(len(shown), len(steps)) and shown[keep] == steps[keep]:
-            keep += 1
-        for item in tree.get_children()[keep:]:
-            tree.delete(item)
+        if follow and self._following and shown:
+            # A recording only adds steps: going through all of them again for
+            # every update would stall the window after some minutes.
+            keep, start, shorts = len(shown), self._shown_ms, self._short_steps
+        else:
+            keep = 0
+            while keep < min(len(shown), len(steps)) and shown[keep] == steps[keep]:
+                keep += 1
+            start = sum(step.duration_ms for step in steps[:keep])
+            shorts = sum(self._plays_short(step.duration_ms) for step in steps[:keep])
+        index = keep
+        while tree.exists(str(index)):
+            tree.delete(str(index))
+            index += 1
         # While recording (follow) the last step is still growing: not short yet.
-        settled = len(steps) - 1 if follow else len(steps)
-        start = sum(step.duration_ms for step in steps[:keep])
+        settled = max(0, len(steps) - 1) if follow else len(steps)
+        self._shown_ms = start
         for index in range(keep, len(steps)):
             short = index < settled and self._plays_short(steps[index].duration_ms)
             tree.insert("", "end", iid=str(index), values=self._row(index, start, steps[index]),
                         tags=("short",) if short else ())
             start += steps[index].duration_ms
+            if index < settled:
+                shorts += short
+                self._shown_ms = start
         self._shown_steps = steps[:settled]  # a growing last row is always redrawn
-        total = sum(step.duration_ms for step in steps)
+        self._following = follow
         if follow and steps:
             tree.see(str(len(steps) - 1))
-        for index in select:
-            if tree.exists(str(index)):
-                tree.selection_add(str(index))
-                tree.see(str(index))
+        if select:
+            rows = [str(index) for index in select if tree.exists(str(index))]
+            tree.selection_set(rows)  # not also a row selected before
+            for row in rows:
+                tree.see(row)
         self.summary_label.configure(text=self.tr("共 {count} 步，總長 {seconds:.2f} 秒").format(
-            count=len(steps), seconds=total / 1000,
+            count=len(steps), seconds=start / 1000,
         ))
-        self._short_steps = sum(self._plays_short(step.duration_ms) for step in steps[:settled])
+        self._short_steps = shorts
         self._update_short_note()
 
     def _selected_steps(self):
@@ -952,6 +1020,9 @@ class MacroApp:
 
     def add_step(self):
         if self.macro is None or self._busy():
+            return
+        if len(self.macro.steps) >= MAX_STEPS:
+            self._message("showinfo", self.tr(TOO_MANY_STEPS).format(limit=MAX_STEPS))
             return
         selected = self._selected_steps()
         position = selected[-1] + 1 if selected else len(self.macro.steps)
@@ -1000,12 +1071,12 @@ class MacroApp:
         frame.pack(fill="both", expand=True)
         duration = tk.StringVar(value=str(step.duration_ms))
         ttk.Label(frame, text=tr("持續時間（ms）")).grid(row=0, column=0, sticky="w")
-        duration_box = ttk.Spinbox(frame, from_=1, to=600000, increment=10, width=10,
+        duration_box = ttk.Spinbox(frame, from_=MIN_STEP_MS, to=MAX_STEP_MS, increment=10, width=10,
                                    textvariable=duration)
         duration_box.grid(row=0, column=1, sticky="w", padx=(8, 0))
         speed = float(self.settings.speed)
-        hint = ("遊戲每秒讀取輸入 {rate}：每個步驟建議至少 {ms} ms，太短可能讀不到。" if speed == 1
-                else "遊戲每秒讀取輸入 {rate}，速度 {speed:g}x：每個步驟建議至少 {ms} ms，太短可能讀不到。")
+        hint = ("遊戲讀取頻率 {rate}：每個步驟建議至少 {ms} ms，太短可能讀不到。" if speed == 1
+                else "遊戲讀取頻率 {rate}，速度 {speed:g}x：每個步驟建議至少 {ms} ms，太短可能讀不到。")
         ttk.Label(frame, text=tr(hint).format(
             rate=self._rate_labels[self.settings.game_input_hz], speed=speed,
             ms=math.ceil(self.short_step_ms * speed)),
@@ -1021,11 +1092,12 @@ class MacroApp:
         ttk.Label(grid, text=tr("可勾選多個按鍵，代表同時按住。"), foreground="#666666").grid(
             row=(len(BUTTON_ORDER) + 4) // 5, column=0, columnspan=5, sticky="w", pady=(2, 0))
         values = {}
-        for row, (label, keys, low, high) in enumerate((
+        fields = (
             ("LT / RT", (("lt", step.lt), ("rt", step.rt)), 0, 255),
             ("左搖桿 X / Y", (("lx", step.left[0]), ("ly", step.left[1])), -32768, 32767),
             ("右搖桿 X / Y", (("rx", step.right[0]), ("ry", step.right[1])), -32768, 32767),
-        ), start=3):
+        )
+        for row, (label, keys, low, high) in enumerate(fields, start=3):
             ttk.Label(frame, text=tr(label)).grid(row=row, column=0, sticky="w", pady=(8, 0))
             for column, (key, value) in enumerate(keys, start=1):
                 values[key] = tk.StringVar(value=str(value))
@@ -1035,15 +1107,18 @@ class MacroApp:
 
         def accept():
             try:
-                numbers = {key: int(var.get()) for key, var in values.items()}
+                milliseconds = parse_int(duration.get(), MIN_STEP_MS, MAX_STEP_MS, "持續時間")
+                numbers = {key: parse_int(values[key].get(), low, high, FIELD_LABEL[key])
+                           for _label, keys, low, high in fields for key, _value in keys}
                 result.append(Step(
-                    int(duration.get()),
+                    milliseconds,
                     tuple(name for name, var in pressed.items() if var.get()),
                     numbers["lt"], numbers["rt"],
                     (numbers["lx"], numbers["ly"]), (numbers["rx"], numbers["ry"]),
                 ))
-            except (ValueError, MacroFormatError) as exc:
-                messagebox.showerror(tr("編輯步驟"), tr("步驟無效：{error}").format(error=exc),
+            except MacroFormatError as exc:
+                messagebox.showerror(tr("編輯步驟"),
+                                     tr("步驟無效：{error}").format(error=error_text(exc, tr)),
                                      parent=dialog)
                 return
             dialog.destroy()
@@ -1094,7 +1169,7 @@ class MacroApp:
         recorder, self.recorder = self.recorder, None
         steps = recorder.stop()
         if recorder.error is not None and not steps:
-            self._set_status("錄製中斷：{error}", error=recorder.error)
+            self._set_status("錄製中斷：{error}", error=lambda: self._link_error(recorder.error))
             self.refresh_macro_list(self.settings.last_macro)
             return
         if not steps:
@@ -1111,7 +1186,9 @@ class MacroApp:
                 "錄製時未讀到 {missed}/{total} 幀，極短的變化可能沒錄到。",
                 missed=recorder.frames_missed, total=recorder.frames_total)
         if recorder.error is not None:
-            self._add_status("錄製中斷：{error}", error=recorder.error)
+            self._add_status("錄製中斷：{error}", error=lambda: self._link_error(recorder.error))
+        if recorder.limit_reached:
+            self._add_status("已達 {limit} 步上限，錄製自動結束。", limit=MAX_STEPS)
 
     def start_playback(self, loops=None):
         """Play the selected macro ``loops`` times (default: the Repeat setting)."""
@@ -1251,6 +1328,16 @@ class MacroApp:
             return self.tr("手把觸發需要在 S2P 允許「讀取控制器狀態」。")
         return ""
 
+    def _link_error(self, exc):
+        """Why recording or playback lost S2P, in the selected language."""
+        if isinstance(exc, S2PError):
+            if exc.code == "permission_denied":  # REJECT_REASON's text is for a refused connection
+                return self.tr("S2P 已收回此操作需要的權限")
+            return self.tr(REJECT_REASON.get(exc.code, exc.code))
+        if isinstance(exc, OSError):
+            return self.tr("與 S2P 的連線已中斷")
+        return error_text(exc, self.tr)
+
     def _on_progress(self, loop, index):
         self._player_progress = (loop, index)
 
@@ -1348,7 +1435,7 @@ class MacroApp:
             completed, error = self._player_finished
             self._player_finished = None
             if error is not None:
-                self._set_status("播放中斷：{error}", error=error)
+                self._set_status("播放中斷：{error}", error=lambda error=error: self._link_error(error))
             elif not self._status_is("播放已停止"):
                 self._set_status("播放完成（{loops} 次）", loops=completed)
             self._claim_sticks(())  # give the sticks back to other tools
