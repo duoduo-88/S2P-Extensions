@@ -105,5 +105,6 @@ trigger button to **None** in S2P and the game never sees it. Untick
 | S2P refused the connection: allow "keyboard/mouse input" and "reading controller state" | Tick both permissions in S2P's Extensions window. S2P-XInput-Lite before 0.8.4 does not have them; update S2P |
 | Connected to S2P (not allowed: ...) | The listed permission is still off; tick it in S2P |
 | Not connected to S2P, or "keyboard/mouse input" is not allowed | Open S2P and allow the permission |
-| ... key(s) S2P cannot send were skipped | Those keys are not in the list above; edit the step by hand |
+| Keys S2P cannot send were skipped: ... | Those keys are not in the list above; edit the step by hand |
+| More than 16 keys were held at once; the extra ones were skipped | A step holds at most 16 keys; record with fewer keys held |
 | The game misses short presses | Lengthen the orange steps and check **Game input rate** (see 2). |

@@ -5,6 +5,7 @@ EN = {
     "「{label}」必須是 {low} 到 {high} 的整數": "{label} must be a whole number from {low} to {high}",
     "持續時間": "Duration",
     "巨集最多 {limit} 步": "a macro can have at most {limit} steps",
+    "已達 {limit} 步上限，無法再新增步驟。": "This macro already has the maximum of {limit} steps.",
     "步驟格式錯誤": "a step is not in the right format",
     "觸發鍵格式錯誤": "the trigger is not in the right format",
     "不支援的巨集版本：{version}": "unsupported macro version: {version}",

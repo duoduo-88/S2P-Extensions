@@ -29,7 +29,6 @@ from .model import (
     Macro,
     MacroFormatError,
     MacroLibrary,
-    TOO_MANY_STEPS,
     Step,
     parse_int,
 )
@@ -413,8 +412,9 @@ class MacroApp:
             command=self._save_options,
         ).pack(side="left")
         ttk.Label(row, text=tr("觸發鍵")).pack(side="left", padx=(14, 0))
-        self.trigger_label = ttk.Label(row, text="")
+        self.trigger_label = ttk.Label(row, text="", justify="left")
         self.trigger_label.pack(side="left", padx=(6, 0))
+        row.bind("<Configure>", lambda _event: self.root.after_idle(self._wrap_trigger))
         # Right after the current combination, not pushed to the far edge.
         ttk.Button(row, text=tr("設定觸發鍵..."), command=self.edit_trigger).pack(
             side="left", padx=(12, 0))
@@ -543,8 +543,13 @@ class MacroApp:
         Only grows (when a language switch needs more room); never shrinks.
         """
         root = self.root
+        # Without the trigger text: a long one wraps instead (_wrap_trigger).
+        trigger = self.trigger_label.cget("text")
+        self.trigger_label.configure(text="")
         root.update_idletasks()
         _set_minsize(root, self._px(640), self._px(512))
+        self.trigger_label.configure(text=trigger)
+        root.update_idletasks()
         width = max(root.winfo_width(), root.winfo_reqwidth())
         height = max(root.winfo_height(), root.winfo_reqheight())
         root.geometry(f"{width}x{height}")
@@ -768,6 +773,19 @@ class MacroApp:
         if trigger and self.macro.trigger_mode == "hold":
             text += self.tr("（按住時重複）")
         self.trigger_label.configure(text=text, foreground="" if trigger else "#888888")
+        self._wrap_trigger()
+
+    def _wrap_trigger(self):
+        """Let a long trigger take a second line instead of being cut off."""
+        label = self.trigger_label
+        if not label.winfo_exists():
+            return
+        row = label.master
+        if row.winfo_width() <= 1:
+            return  # not laid out yet
+        others = sum(child.winfo_reqwidth() for child in row.winfo_children() if child is not label)
+        room = row.winfo_width() - others - self._px(6 + 14 + 12)  # the row's padding
+        label.configure(wraplength=max(self._px(120), room))
 
     def edit_trigger(self):
         if self.macro is None or self._busy():
@@ -1022,7 +1040,7 @@ class MacroApp:
         if self.macro is None or self._busy():
             return
         if len(self.macro.steps) >= MAX_STEPS:
-            self._message("showinfo", self.tr(TOO_MANY_STEPS).format(limit=MAX_STEPS))
+            self._message("showinfo", self.tr("已達 {limit} 步上限，無法再新增步驟。").format(limit=MAX_STEPS))
             return
         selected = self._selected_steps()
         position = selected[-1] + 1 if selected else len(self.macro.steps)

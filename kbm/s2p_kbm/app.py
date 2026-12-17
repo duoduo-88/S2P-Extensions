@@ -27,10 +27,10 @@ from .engine import KeyboardMouseRecorder, MacroPlayer, TriggerMonitor
 from .i18n import NOTICE, Translator
 from .keys import MOUSE_ORDER, SWITCH_BUTTON_ORDER, format_keys, parse_keys
 from .model import (
+    MAX_KEYS,
     MAX_STEP_MS,
     MAX_STEPS,
     MIN_STEP_MS,
-    TOO_MANY_STEPS,
     Macro,
     MacroFormatError,
     MacroLibrary,
@@ -168,9 +168,14 @@ class KbmApp:
         label and button readable), and 512 px plus the second line of the
         connection status, so the smallest window keeps its step rows."""
         root = self.root
+        # Without the trigger text: a long one wraps instead (_wrap_trigger).
+        trigger = self.trigger_label.cget("text")
+        self.trigger_label.configure(text="")
         root.update_idletasks()
         line = tkfont.nametofont("TkDefaultFont").metrics("linespace")
         root.minsize(max(self._px(640), root.winfo_reqwidth()), self._px(512) + line)
+        self.trigger_label.configure(text=trigger)
+        root.update_idletasks()
 
     # -- connection -------------------------------------------------------------
 
@@ -322,8 +327,9 @@ class KbmApp:
         ttk.Checkbutton(row, text=tr("啟用手把觸發"), variable=self.triggers_var,
                         command=self._triggers_toggled).pack(side="left")
         ttk.Label(row, text=tr("觸發鍵")).pack(side="left", padx=(14, 0))
-        self.trigger_label = ttk.Label(row, text="")
+        self.trigger_label = ttk.Label(row, text="", justify="left")
         self.trigger_label.pack(side="left", padx=(6, 0))
+        row.bind("<Configure>", lambda _event: self.root.after_idle(self._wrap_trigger))
         # Right after the current trigger, not pushed to the far edge.
         ttk.Button(row, text=tr("設定觸發鍵..."), command=self.edit_trigger).pack(side="left", padx=(12, 0))
 
@@ -406,6 +412,19 @@ class KbmApp:
         if trigger:
             text += self.tr("（按住時重複）") if self.macro.trigger_mode == "hold" else self.tr("（按一下播放一次）")
         self.trigger_label.configure(text=text, foreground="" if trigger else "#888888")
+        self._wrap_trigger()
+
+    def _wrap_trigger(self):
+        """Let a long trigger take a second line instead of being cut off."""
+        label = self.trigger_label
+        if not label.winfo_exists():
+            return
+        row = label.master
+        if row.winfo_width() <= 1:
+            return  # not laid out yet
+        others = sum(child.winfo_reqwidth() for child in row.winfo_children() if child is not label)
+        room = row.winfo_width() - others - self._px(6 + 14 + 12)  # the row's padding
+        label.configure(wraplength=max(self._px(120), room))
 
     def refresh_steps(self, steps=None, select=()):
         if steps is None:
@@ -577,7 +596,7 @@ class KbmApp:
         if not self._need_macro():
             return
         if len(self.macro.steps) >= MAX_STEPS:
-            self._message(self.tr(TOO_MANY_STEPS).format(limit=MAX_STEPS))
+            self._message(self.tr("已達 {limit} 步上限，無法再新增步驟。").format(limit=MAX_STEPS))
             return
         step = self.edit_step_dialog(Step(100))
         if step is not None:
@@ -928,6 +947,9 @@ class KbmApp:
         if skipped:
             self._status = (self._status[0] + "\n" + "有 {skipped} 個按鍵 S2P 無法送出，已略過。",
                             dict(self._status[1], skipped=skipped))
+        if recorder.extra_keys:
+            self._status = (self._status[0] + "\n" + "同時按住超過 {limit} 個按鍵，多出的已略過。",
+                            dict(self._status[1], limit=MAX_KEYS))
         self.refresh_steps()
 
     # -- status, settings, language -------------------------------------------------

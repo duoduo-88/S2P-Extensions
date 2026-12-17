@@ -221,6 +221,7 @@ class KeyboardMouseRecorder:
         self._ignored_mouse = set()
         self.events = []          # (seconds, keys tuple, mouse tuple)
         self.skipped = set()      # virtual keys S2P cannot press
+        self.extra_keys = set()   # keys pressed while MAX_KEYS were already held
         self.stop_requested = threading.Event()
         self._thread = None
         self._thread_id = 0
@@ -257,7 +258,7 @@ class KeyboardMouseRecorder:
             return
         with self._lock:
             if down and name not in self._keys and len(self._keys) >= MAX_KEYS:
-                self.skipped.add(vk)  # a step cannot hold more keys than S2P allows
+                self.extra_keys.add(name)  # a step cannot hold more keys than S2P allows
                 return
             if down:
                 self._keys.add(name)

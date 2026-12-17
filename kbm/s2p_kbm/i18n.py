@@ -5,6 +5,7 @@ EN = {
     "「{label}」必須是 {low} 到 {high} 的整數": "{label} must be a whole number from {low} to {high}",
     "持續時間": "Duration",
     "巨集最多 {limit} 步": "a macro can have at most {limit} steps",
+    "已達 {limit} 步上限，無法再新增步驟。": "This macro already has the maximum of {limit} steps.",
     "步驟格式錯誤": "a step is not in the right format",
     "觸發鍵格式錯誤": "the trigger is not in the right format",
     "不支援的巨集版本：{version}": "unsupported macro version: {version}",
@@ -100,7 +101,8 @@ EN = {
     "錄製完成：{count} 步。": "Recording finished (steps: {count}).",
     "錄製完成：{count} 步，已達步數上限。": "Recording ended at the step limit (steps: {count}).",
     "沒有錄到任何按鍵。": "Nothing was recorded.",
-    "有 {skipped} 個按鍵 S2P 無法送出，已略過。": "{skipped} key(s) S2P cannot send were skipped.",
+    "有 {skipped} 個按鍵 S2P 無法送出，已略過。": "Keys S2P cannot send were skipped: {skipped}.",
+    "同時按住超過 {limit} 個按鍵，多出的已略過。": "More than {limit} keys were held at once; the extra ones were skipped.",
     # dialogs
     "名稱": "Name",
     "新增巨集": "New Macro",

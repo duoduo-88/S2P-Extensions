@@ -149,7 +149,8 @@ class RecorderTests(unittest.TestCase):
         for vk in letters:
             recorder.key(vk, True)
         self.assertEqual(len(recorder.preview_steps()[-1].keys), model.MAX_KEYS)
-        self.assertEqual(recorder.skipped, {letters[-1]})
+        self.assertEqual(recorder.extra_keys, {"Q"})
+        self.assertEqual(recorder.skipped, set())
         recorder.key(letters[-1], False)  # releasing the skipped key changes nothing
         self.assertEqual(len(recorder.finish()[-1].keys), model.MAX_KEYS)
 
@@ -334,6 +335,28 @@ class AppTests(unittest.TestCase):
             self.root.update()
             time.sleep(0.01)
         return condition()
+
+    def test_the_smallest_window_cuts_no_label(self):
+        app, root = self.app, self.root
+        root.deiconify()
+        app.library.save(Macro("Long", [Step(20, ("A",))],
+                               trigger=("L", "R", "ZL", "ZR", "MINUS", "PLUS"), trigger_mode="hold"))
+        app.refresh_macro_list("Long")
+        self.assertIn("MINUS", app.trigger_label.cget("text"))
+        for language in ("en", "zh"):
+            if app.settings.language != language:
+                app.toggle_language()
+            width, height = root.minsize()
+            root.geometry(f"{width}x{height}")
+            for _ in range(3):
+                root.update()  # the trigger text wraps after the row is laid out
+            pending = [root]
+            while pending:
+                widget = pending.pop()
+                pending.extend(widget.winfo_children())
+                if isinstance(widget, (ttk.Label, ttk.Button, ttk.Checkbutton)) and widget.winfo_ismapped():
+                    self.assertGreaterEqual(widget.winfo_width() + 1, widget.winfo_reqwidth(),
+                                            (language, widget.cget("text")))
 
     def test_controller_trigger_plays_through_s2p(self):
         app = self.app

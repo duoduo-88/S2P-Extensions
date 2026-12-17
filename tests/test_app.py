@@ -340,7 +340,7 @@ class MacroAppTests(unittest.TestCase):
                 patch.object(self.app, "_message") as message:
             self.app.add_step()
         dialog.assert_not_called()
-        self.assertEqual(message.call_args.args, ("showinfo", "a macro can have at most 2 steps"))
+        self.assertEqual(message.call_args.args, ("showinfo", "This macro already has the maximum of 2 steps."))
         self.app.macro.steps.append(Step(10))
         target = self.data / "out.json"
         with patch.object(macro_model, "MAX_STEPS", 2), \
