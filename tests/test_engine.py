@@ -1,6 +1,7 @@
 import threading
 import time
 import unittest
+from unittest.mock import patch
 
 import _paths  # noqa: F401
 
@@ -32,6 +33,25 @@ def wait_done(player, timeout=5.0):
     while player.running and time.monotonic() < deadline:
         time.sleep(0.005)
     return not player.running
+
+
+class RecorderLimitTests(unittest.TestCase):
+    def test_ends_by_itself_at_the_step_limit(self):
+        frames = iter(range(1, 100))
+
+        def get_input():
+            frame = next(frames)
+            return {"frame": frame, "buttons": ["A"] if frame % 2 else ["B"]}
+
+        with patch.object(engine, "MAX_STEPS", 3):
+            recorder = MacroRecorder(get_input, poll_seconds=0.001)
+            recorder.start()
+            recorder._thread.join(2.0)
+            self.assertFalse(recorder.running)
+        self.assertTrue(recorder.limit_reached)
+        self.assertIsNone(recorder.error)
+        self.assertEqual(recorder.preview_steps(), recorder.stop())
+        self.assertEqual([step.buttons for step in recorder.stop()], [("A",), ("B",), ("A",)])
 
 
 class PlayerTests(unittest.TestCase):

@@ -92,7 +92,7 @@ sticks** to record the sticks too.
 
 1. Select a macro, choose **Set Trigger...**, and check the controller buttons
    to hold together (for example BACK + R_STK).
-2. Check **Controller trigger** (on by default).
+2. Check **Controller triggers** (on by default).
 3. Hold that combination on the controller to start playback. With **Press**
    (default) it plays the Repeat number of times and stops when you press the
    combination again. With **Hold to repeat** it repeats while you hold the

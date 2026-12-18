@@ -1,6 +1,7 @@
 """S2P-KBM-Macro: model, recorder, player, triggers and a Tk smoke test."""
 
 import gc
+import json
 import re
 import tempfile
 import threading
@@ -12,9 +13,13 @@ from pathlib import Path
 from unittest.mock import patch
 
 import _paths  # noqa: F401
+from s2p_ext.messages import error_text
+from s2p_ext.window import own_window_at
+
 from s2p_kbm import app as app_module
+from s2p_kbm import engine, model
 from s2p_kbm.engine import KeyboardMouseRecorder, MacroPlayer, TriggerMonitor
-from s2p_kbm.i18n import EN, NOTICE
+from s2p_kbm.i18n import EN, NOTICE, Translator
 from s2p_kbm.keys import KEY_ORDER, VK_TO_KEY, parse_keys
 from s2p_kbm.model import Macro, MacroFormatError, MacroLibrary, Step, events_to_steps
 from s2p_kbm.settings import AppSettings
@@ -68,8 +73,97 @@ class KeyAndModelTests(unittest.TestCase):
         self.assertEqual([(s.duration_ms, s.keys, s.mouse) for s in steps],
                          [(200, ("A",), ()), (50, (), ()), (50, (), ("LEFT",))])
 
+    def test_files_copied_or_renamed_by_hand_open_by_their_file_name(self):
+        with tempfile.TemporaryDirectory() as folder:
+            library = MacroLibrary(folder)
+            library.save(Macro("One", [Step(10)]))
+            text = Path(folder, "One.json").read_text(encoding="utf-8")
+            long_name = "x" * 90  # longer than the names this tool gives files
+            for stem in ("Copy", long_name):
+                Path(folder, f"{stem}.json").write_text(text, encoding="utf-8")
+            self.assertEqual(library.names(), ["Copy", "One", long_name])
+            for name in library.names():
+                self.assertEqual(library.load(name).name, name)
+            library.delete(long_name)
+            self.assertEqual(library.names(), ["Copy", "One"])
+
+    def test_files_with_a_byte_order_mark_are_read(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder, "notepad.json")
+            path.write_text(json.dumps(Macro("N", [Step(10)]).to_dict()), encoding="utf-8-sig")
+            self.assertEqual(MacroLibrary.load_file(path).name, "N")
+            path.write_text('{"language": "en"}', encoding="utf-8-sig")
+            self.assertEqual(AppSettings.load(path).language, "en")
+
+    def test_a_macro_too_long_to_open_is_not_saved(self):
+        with tempfile.TemporaryDirectory() as folder:
+            library = MacroLibrary(folder)
+            with patch.object(model, "MAX_STEPS", 2):
+                library.save(Macro("Full", [Step(10)] * 2))
+                self.assertEqual(library.names(), ["Full"])
+                with self.assertRaises(MacroFormatError):
+                    library.save(Macro("Full", [Step(10)] * 3))
+                self.assertEqual(len(library.load("Full").steps), 2)
+
+    def test_rename_by_case_and_a_locked_old_file(self):
+        with tempfile.TemporaryDirectory() as folder:
+            library = MacroLibrary(folder)
+            library.save(Macro("one", [Step(10)]))
+            self.assertTrue(library.same_file("one", "ONE"))
+            library.rename("one", "ONE")
+            self.assertEqual(library.names(), ["ONE"])
+            with patch.object(Path, "unlink", autospec=True, side_effect=self._locked("ONE")):
+                with self.assertRaises(PermissionError):
+                    library.rename("ONE", "Two")
+            self.assertEqual(library.names(), ["ONE"])  # not a second copy
+
+    @staticmethod
+    def _locked(stem):
+        unlink = Path.unlink
+
+        def call(path, *args, **kwargs):
+            if path.stem.upper() == stem:
+                raise PermissionError("in use")
+            return unlink(path, *args, **kwargs)
+        return call
+
+    def test_unknown_keys_are_named_in_the_selected_language(self):
+        with self.assertRaises(ValueError) as caught:
+            parse_keys("CTRL+ESCAPE")
+        self.assertEqual(error_text(caught.exception, Translator("zh")), "未知的按鍵：ESCAPE")
+        self.assertEqual(error_text(caught.exception, Translator("en")), "unknown key(s): ESCAPE")
+
 
 class RecorderTests(unittest.TestCase):
+    def test_ends_by_itself_at_the_step_limit(self):
+        recorder = KeyboardMouseRecorder()
+        with patch.object(engine, "MAX_STEPS", 3):
+            for down in (True, False, True, False, True):
+                recorder.key(0x41, down)
+        self.assertTrue(recorder.limit_reached and recorder.stop_requested.is_set())
+        self.assertEqual(recorder.change_count, 3)
+
+    def test_keys_beyond_the_step_limit_are_skipped(self):
+        recorder = KeyboardMouseRecorder()
+        letters = [0x41 + number for number in range(model.MAX_KEYS + 1)]  # A..Q
+        for vk in letters:
+            recorder.key(vk, True)
+        self.assertEqual(len(recorder.preview_steps()[-1].keys), model.MAX_KEYS)
+        self.assertEqual(recorder.extra_keys, {"Q"})
+        self.assertEqual(recorder.skipped, set())
+        recorder.key(letters[-1], False)  # releasing the skipped key changes nothing
+        self.assertEqual(len(recorder.finish()[-1].keys), model.MAX_KEYS)
+
+    def test_the_live_preview_equals_a_full_conversion(self):
+        clock = Clock()
+        recorder = KeyboardMouseRecorder(clock=clock)
+        for number in range(12):
+            clock.now += 0.013
+            recorder.key(0x41 + number % 5, number % 3 != 2)
+            clock.now += 0.004
+            self.assertEqual(recorder.preview_steps(), events_to_steps(
+                recorder.events, clock.now, keep_trailing_neutral=True))
+
     def test_records_real_input_only(self):
         clock = Clock()
         recorder = KeyboardMouseRecorder(ignore_point=lambda x, y: x < 0, clock=clock)
@@ -242,14 +336,133 @@ class AppTests(unittest.TestCase):
             time.sleep(0.01)
         return condition()
 
+    def test_the_smallest_window_cuts_no_label(self):
+        app, root = self.app, self.root
+        root.deiconify()
+        app.library.save(Macro("Long", [Step(20, ("A",))],
+                               trigger=("L", "R", "ZL", "ZR", "MINUS", "PLUS"), trigger_mode="hold"))
+        app.refresh_macro_list("Long")
+        self.assertIn("MINUS", app.trigger_label.cget("text"))
+        for language in ("en", "zh"):
+            if app.settings.language != language:
+                app.toggle_language()
+            width, height = root.minsize()
+            root.geometry(f"{width}x{height}")
+            for _ in range(3):
+                root.update()  # the trigger text wraps after the row is laid out
+            pending = [root]
+            while pending:
+                widget = pending.pop()
+                pending.extend(widget.winfo_children())
+                if isinstance(widget, (ttk.Label, ttk.Button, ttk.Checkbutton)) and widget.winfo_ismapped():
+                    self.assertGreaterEqual(widget.winfo_width() + 1, widget.winfo_reqwidth(),
+                                            (language, widget.cget("text")))
+
     def test_controller_trigger_plays_through_s2p(self):
         app = self.app
-        self.assertEqual(app.root.title(), "S2P-KBM-Macro v0.1.1")
+        self.assertEqual(app.root.title(), "S2P-KBM-Macro v0.1.2")
         client = app.connection.client
         client.frames = [{"frame": 1, "switch_buttons": []}, {"frame": 2, "switch_buttons": ["ZR"]}]
         app._tick()
         self.assertTrue(self.wait_until(lambda: (("CTRL", "C"), ()) in client.states))
         self.assertTrue(self.wait_until(lambda: client.states[-1] == ((), ())))  # released at the end
+
+    @property
+    def folder_path(self):
+        return Path(self.folder.name)
+
+    def use_trigger(self):
+        self.app.macro_list.selection_set(0)
+        self.app.select_macro()
+
+    def test_an_imported_trigger_already_in_use_is_cleared(self):
+        self.use_trigger()
+        source = self.folder_path / "in.json"
+        MacroLibrary.write_file(self.app.macro, source)
+        with patch.object(app_module.filedialog, "askopenfilename", return_value=str(source)), \
+                patch.object(self.app, "_message") as message:
+            self.app.import_macro()
+        message.assert_called_once()
+        self.assertEqual(self.app.macro.trigger, ())
+        self.assertEqual(len(self.app._triggers), 1)
+
+    def test_only_clicks_that_reach_the_window_are_ignored(self):
+        root = self.root
+        root.deiconify()
+        root.attributes("-topmost", True)  # over whatever else is open here
+        root.update()
+        point = (root.winfo_rootx() + root.winfo_width() // 2,
+                 root.winfo_rooty() + root.winfo_height() // 2)
+        self.assertTrue(own_window_at(*point))
+        root.withdraw()  # hidden: the same click goes to what is behind it
+        root.update()
+        self.assertFalse(own_window_at(*point))
+
+    def test_a_playback_error_stays_shown_after_another_one_ended(self):
+        app = self.app
+        app._finished.put(("Copy", 0, OSError(22, "Invalid argument")))
+        app._finished.put(("Copy", 1, None))
+        app._tick()
+        self.assertIn("播放中斷：與 S2P 的連線已中斷", app.status_label.cget("text"))
+
+    def test_the_recording_macro_stays_selected(self):
+        app = self.app
+        app.library.save(Macro("Other", [Step(20, ("B",))]))
+        app.refresh_macro_list("Copy")
+        app.start_recording()
+        app.macro_list.selection_clear(0, "end")
+        app.macro_list.selection_set(1)
+        app.select_macro()
+        self.assertEqual(app.macro_list.get(app.macro_list.curselection()[0]), "Copy")
+        self.assertEqual(app.macro.name, "Copy")
+
+    def test_a_recording_adds_rows_without_redrawing_the_others(self):
+        app = self.app
+        self.use_trigger()
+        app.start_recording()
+        clock = Clock()
+        app.recorder._clock = clock
+        inserted = []
+        insert = app.tree.insert
+        with patch.object(app.tree, "insert", side_effect=lambda *args, **options: (
+                inserted.append(options["iid"]), insert(*args, **options))[1]):
+            for number in range(6):
+                app.recorder.key(0x41, number % 2 == 0)
+                clock.now += 0.02
+                app._tick()
+        self.assertEqual(inserted, ["0", "0", "1", "1", "2", "2", "3", "3", "4", "4", "5"])
+        self.assertEqual([app.tree.set(row, "hold") for row in app.tree.get_children()], ["20"] * 6)
+        self.assertEqual(app.short_label.cget("text"), "5 個橘色步驟：短於 33 ms")
+        app.set_game_input_rate(144)  # 16 ms: none is short any more
+        app._tick()
+        self.assertEqual(app.short_label.cget("text"), "")
+        self.assertFalse(any(app.tree.item(row, "tags") for row in app.tree.get_children()))
+
+    def test_a_locked_macro_is_not_removed_from_the_list(self):
+        self.use_trigger()
+        with patch.object(MacroLibrary, "delete", side_effect=PermissionError("in use")), \
+                patch.object(self.app, "_message", return_value=True) as message:
+            self.app.delete_macro()
+        self.assertIn("in use", message.call_args.args[0])
+        self.assertEqual(self.app.macro_list.get(0, "end"), ("Copy",))
+
+    def test_every_refusal_fits_its_label(self):
+        app = self.app
+        app.root.deiconify()
+        for _language in range(2):
+            app.root.update()
+            for code in app_module.REJECT_REASON:
+                app._connection_state = ("rejected", code)
+                app._render()
+                app.root.update_idletasks()
+                label = app.connection_label
+                fits = tk.Label(app.root, text=label.cget("text"), justify="left",
+                                wraplength=label.cget("wraplength"))
+                self.assertLessEqual(fits.winfo_reqheight(), label.winfo_reqheight(), code)
+                self.assertLessEqual(fits.winfo_reqwidth(), label.winfo_width() + 1, code)
+                fits.destroy()
+            app._connection_state = ("connected", "")
+            app.toggle_language()
 
     def test_recording_replaces_the_steps(self):
         app = self.app
@@ -272,7 +485,7 @@ class AppTests(unittest.TestCase):
         app.select_macro()
         self.assertEqual(app.settings.game_input_hz, 60)
         self.assertEqual(app.tree.item("0", "tags"), ("short",))  # 20 ms < 33 ms
-        self.assertEqual(app.short_label.cget("text"), "橘色 1 步：短於 33 ms")
+        self.assertEqual(app.short_label.cget("text"), "1 個橘色步驟：短於 33 ms")
         self.assertIn("{limits}", app_module.GAME_INPUT_HELP)
         self.assertIn("30 Hz 為 66 ms", app.rate_help.text)
         app.set_game_input_rate(144)

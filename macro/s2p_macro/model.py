@@ -9,6 +9,8 @@ import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from s2p_ext.messages import UserMessageError
+
 FORMAT = "s2p-macro"
 FORMAT_VERSION = 1
 BUTTON_ORDER = (
@@ -25,27 +27,39 @@ NEUTRAL_STICK = (0, 0)
 TRIGGER_MODES = ("press", "hold")
 
 
-class MacroFormatError(ValueError):
+TOO_MANY_STEPS = "巨集最多 {limit} 步"
+INT_RANGE = "「{label}」必須是 {low} 到 {high} 的整數"
+
+
+class MacroFormatError(UserMessageError):
     pass
+
+
+def parse_int(text, low, high, label):
+    """A whole number typed by the user."""
+    try:
+        return _int(int(text), low, high, label)
+    except ValueError:
+        raise MacroFormatError(INT_RANGE, label=label, low=low, high=high) from None
+
+
+def _int(value, low, high, label):
+    if isinstance(value, bool) or not isinstance(value, int) or not low <= value <= high:
+        raise MacroFormatError(INT_RANGE, label=label, low=low, high=high)
+    return value
 
 
 def canonical_buttons(buttons):
     wanted = {str(name).strip().upper() for name in buttons}
     unknown = wanted.difference(BUTTON_ORDER)
     if unknown:
-        raise MacroFormatError(f"unknown button(s): {', '.join(sorted(unknown))}")
+        raise MacroFormatError("未知的按鍵：{names}", names=", ".join(sorted(unknown)))
     return tuple(name for name in BUTTON_ORDER if name in wanted)
-
-
-def _int(value, low, high, label):
-    if isinstance(value, bool) or not isinstance(value, int) or not low <= value <= high:
-        raise MacroFormatError(f"{label} must be an integer from {low} to {high}")
-    return value
 
 
 def _stick(value, label):
     if not isinstance(value, (list, tuple)) or len(value) != 2:
-        raise MacroFormatError(f"{label} must be [x, y]")
+        raise MacroFormatError("「{label}」必須有 X 與 Y 兩個數值", label=label)
     return (
         _int(value[0], -32768, 32767, label),
         _int(value[1], -32768, 32767, label),
@@ -64,12 +78,12 @@ class Step:
     right: tuple = NEUTRAL_STICK
 
     def __post_init__(self):
-        _int(self.duration_ms, MIN_STEP_MS, MAX_STEP_MS, "duration_ms")
+        _int(self.duration_ms, MIN_STEP_MS, MAX_STEP_MS, "持續時間")
         object.__setattr__(self, "buttons", canonical_buttons(self.buttons))
-        _int(self.lt, 0, 255, "lt")
-        _int(self.rt, 0, 255, "rt")
-        object.__setattr__(self, "left", _stick(self.left, "left"))
-        object.__setattr__(self, "right", _stick(self.right, "right"))
+        _int(self.lt, 0, 255, "LT")
+        _int(self.rt, 0, 255, "RT")
+        object.__setattr__(self, "left", _stick(self.left, "左搖桿"))
+        object.__setattr__(self, "right", _stick(self.right, "右搖桿"))
 
     @property
     def is_neutral(self):
@@ -98,10 +112,10 @@ class Step:
     @classmethod
     def from_dict(cls, data):
         if not isinstance(data, dict):
-            raise MacroFormatError("each step must be an object")
+            raise MacroFormatError("步驟格式錯誤")
         buttons = data.get("buttons", [])
         if not isinstance(buttons, list):
-            raise MacroFormatError("buttons must be a list")
+            raise MacroFormatError("步驟格式錯誤")
         return cls(
             duration_ms=data.get("duration_ms"),
             buttons=tuple(buttons),
@@ -148,22 +162,27 @@ class Macro:
     @classmethod
     def from_dict(cls, data):
         if not isinstance(data, dict) or data.get("format") != FORMAT:
-            raise MacroFormatError("not an S2P macro file")
-        if data.get("version") != FORMAT_VERSION:
-            raise MacroFormatError(f"unsupported macro version {data.get('version')!r}")
+            raise MacroFormatError("不是 S2P-Joystick-Macro 的巨集檔案")
+        version = data.get("version")
+        if version is None:
+            raise MacroFormatError("缺少巨集版本")
+        if version != FORMAT_VERSION:
+            raise MacroFormatError("不支援的巨集版本：{version}", version=version)
         name = str(data.get("name") or "").strip()
         steps = data.get("steps")
         if not name:
-            raise MacroFormatError("macro name is missing")
-        if not isinstance(steps, list) or len(steps) > MAX_STEPS:
-            raise MacroFormatError("steps must be a list")
+            raise MacroFormatError("缺少巨集名稱")
+        if not isinstance(steps, list):
+            raise MacroFormatError("步驟格式錯誤")
+        if len(steps) > MAX_STEPS:
+            raise MacroFormatError(TOO_MANY_STEPS, limit=MAX_STEPS)
         trigger = data.get("trigger", [])
         if not isinstance(trigger, list):
-            raise MacroFormatError("trigger must be a list of buttons")
+            raise MacroFormatError("觸發鍵格式錯誤")
         # Older files have no trigger_mode; older tools ignore it.
         trigger_mode = data.get("trigger_mode", "press")
         if trigger_mode not in TRIGGER_MODES:
-            raise MacroFormatError(f"trigger_mode must be one of {', '.join(TRIGGER_MODES)}")
+            raise MacroFormatError("觸發鍵格式錯誤")
         return cls(
             name=name,
             steps=[Step.from_dict(item) for item in steps],
@@ -211,15 +230,25 @@ class MacroLibrary:
         self.folder = Path(folder)
 
     def path_for(self, name):
-        return self.folder / f"{safe_file_stem(name)}.json"
+        stem = safe_file_stem(name)
+        if stem != name and not _UNSAFE.search(name):
+            # A file named by hand in a way this tool would not name it.
+            exact = self.folder / f"{name}.json"
+            if os.path.isfile(exact):
+                return exact
+        return self.folder / f"{stem}.json"
+
+    def _files(self):
+        """Macro files, without what an interrupted save left (see write_file)."""
+        return [path for path in self.folder.glob("*.json") if not path.name.startswith(".tmp-")]
 
     def names(self):
         if not self.folder.is_dir():
             return []
         found = []
-        for path in sorted(self.folder.glob("*.json"), key=lambda item: item.stem.lower()):
+        for path in sorted(self._files(), key=lambda item: item.stem.lower()):
             try:
-                found.append(self.load_file(path).name)
+                found.append(self._read(path).name)
             except (OSError, ValueError):
                 continue
         return found
@@ -227,21 +256,34 @@ class MacroLibrary:
     @staticmethod
     def load_file(path):
         try:
-            data = json.loads(Path(path).read_text(encoding="utf-8"))
+            data = json.loads(Path(path).read_text(encoding="utf-8-sig"))
         except ValueError as exc:
-            raise MacroFormatError("macro file is not valid JSON") from exc
+            raise MacroFormatError("不是有效的 JSON 檔案") from exc
         try:
             return Macro.from_dict(data)
         except (TypeError, AttributeError, KeyError) as exc:
             # Safety net: any other malformed value is a format error, so
             # Import... shows a message and the macro list skips the file.
-            raise MacroFormatError(f"invalid macro file: {exc}") from exc
+            raise MacroFormatError("巨集檔案格式錯誤") from exc
 
     def load(self, name):
-        return self.load_file(self.path_for(name))
+        return self._read(self.path_for(name))
+
+    def _read(self, path):
+        """A macro of this folder.  A file copied or renamed by hand goes by
+        its file name, so every name is unique and opens its own file."""
+        macro = self.load_file(path)
+        if self.path_for(macro.name) != path:
+            macro.name = path.stem
+        return macro
 
     def exists(self, name):
         return self.path_for(name).exists()
+
+    def same_file(self, first, second):
+        """True for names that differ only in ways a file name cannot show,
+        such as upper and lower case."""
+        return self.path_for(first) == self.path_for(second)
 
     def save(self, macro):
         self.folder.mkdir(parents=True, exist_ok=True)
@@ -250,6 +292,8 @@ class MacroLibrary:
     @staticmethod
     def write_file(macro, path):
         """Atomic write: a crash never leaves a half-written macro."""
+        if len(macro.steps) > MAX_STEPS:
+            raise MacroFormatError(TOO_MANY_STEPS, limit=MAX_STEPS)
         path = Path(path)
         path.parent.mkdir(parents=True, exist_ok=True)
         text = json.dumps(macro.to_dict(), ensure_ascii=False, indent=1)
@@ -273,9 +317,9 @@ class MacroLibrary:
         found = {}
         if not self.folder.is_dir():
             return found
-        for path in self.folder.glob("*.json"):
+        for path in self._files():
             try:
-                macro = self.load_file(path)
+                macro = self._read(path)
             except (OSError, ValueError):
                 continue
             if macro.trigger:
@@ -289,7 +333,12 @@ class MacroLibrary:
     def rename(self, old, new):
         macro = self.load(old)
         macro.name = new
+        source = self.path_for(old)
         self.save(macro)
-        if self.path_for(old) != self.path_for(new):
-            self.delete(old)
+        if source != self.path_for(new):
+            try:
+                source.unlink(missing_ok=True)
+            except OSError:
+                self.delete(new)  # keep one copy, under the old name
+                raise
         return macro

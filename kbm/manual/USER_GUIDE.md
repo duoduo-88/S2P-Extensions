@@ -24,7 +24,8 @@ real keyboard.
 ![S2P-KBM-Macro with a macro selected; its 20 ms clicks are shown in orange](assets/main.png)
 
 1. Under **Macros**, choose **New** and give it a name. **Import...** and **Export...**
-   share macros as JSON files.
+   share macros as JSON files; an imported trigger that another macro already uses
+   is cleared.
 2. Build the steps in either way:
    - **By hand**: **New** under **Steps** opens the step editor. **Keys** are
      joined with `+` (for example `CTRL+C`, `SHIFT+F1`, `SPACE`); leave it empty
@@ -45,6 +46,10 @@ Keys S2P can send: `A`-`Z`, `0`-`9`, `F1`-`F12`, `CTRL`, `SHIFT`, `ALT`, `WIN`,
 skips other keys (for example punctuation and the number pad) and says how
 many were skipped. Recording only observes input; clicks on the tool's own
 window and keys sent by software are not recorded.
+
+A step holds at most 16 keys at once and a macro at most 100,000 steps.
+Recording skips keys pressed while 16 are already held, and ends by itself at
+the step limit.
 
 ### Game input rate
 
@@ -79,7 +84,7 @@ count how often the game reacts. About 6 reactions means 30 Hz, about 12 means
 | Mode | Behaviour |
 |---|---|
 | **Press** | Plays the macro once. Pressing the buttons again while it plays stops it. |
-| **Hold** | Repeats while the buttons are held, pausing **Repeat gap ms** (all keys up) after each play, and stops as soon as they are let go. |
+| **Hold to repeat** | Repeats while the buttons are held, pausing **Repeat gap ms** (all keys up) after each play, and stops as soon as they are let go. |
 
 Triggers use the controller's own buttons, before S2P's mapping (`A B X Y L R
 ZL ZR MINUS PLUS L_STK R_STK HOME CAPT C UP DOWN LEFT RIGHT GL GR`). Map a
@@ -104,5 +109,6 @@ trigger button to **None** in S2P and the game never sees it. Untick
 | S2P refused the connection: allow "keyboard/mouse input" and "reading controller state" | Tick both permissions in S2P's Extensions window. S2P-XInput-Lite before 0.8.4 does not have them; update S2P |
 | Connected to S2P (not allowed: ...) | The listed permission is still off; tick it in S2P |
 | Not connected to S2P, or "keyboard/mouse input" is not allowed | Open S2P and allow the permission |
-| ... key(s) S2P cannot send were skipped | Those keys are not in the list above; edit the step by hand |
+| Keys S2P cannot send were skipped: ... | Those keys are not in the list above; edit the step by hand |
+| More than 16 keys were held at once; the extra ones were skipped | A step holds at most 16 keys; record with fewer keys held |
 | The game misses short presses | Lengthen the orange steps and check **Game input rate** (see 2). |

@@ -1,6 +1,29 @@
 """Traditional Chinese source strings with English translations."""
 
 EN = {
+    # errors in a macro file or an entered value
+    "「{label}」必須是 {low} 到 {high} 的整數": "{label} must be a whole number from {low} to {high}",
+    "持續時間": "Duration",
+    "巨集最多 {limit} 步": "a macro can have at most {limit} steps",
+    "已達 {limit} 步上限，無法再新增步驟。": "This macro already has the maximum of {limit} steps.",
+    "步驟格式錯誤": "a step is not in the right format",
+    "觸發鍵格式錯誤": "the trigger is not in the right format",
+    "不支援的巨集版本：{version}": "unsupported macro version: {version}",
+    "缺少巨集版本": "the macro version is missing",
+    "缺少巨集名稱": "the macro name is missing",
+    "不是有效的 JSON 檔案": "not a valid JSON file",
+    "巨集檔案格式錯誤": "the macro file is not in the right format",
+    "與 S2P 的連線已中斷": "the connection to S2P was lost",
+    "無法重新命名巨集：{error}": "Could not rename the macro: {error}",
+    "無法刪除巨集：{error}": "Could not delete the macro: {error}",
+    "觸發鍵與「{name}」相同，已清除匯入巨集的觸發鍵。": (
+        "\"{name}\" already uses the same trigger, so the imported macro's trigger was cleared."
+    ),
+    "未知的按鍵：{names}": "unknown key(s): {names}",
+    "未知的滑鼠按鍵：{names}": "unknown mouse button(s): {names}",
+    "未知的觸發鍵：{names}": "unknown trigger button(s): {names}",
+    "不是 S2P-KBM-Macro 的巨集檔案": "not an S2P-KBM-Macro file",
+    "每個步驟最多 {limit} 個按鍵": "at most {limit} keys per step",
     # connection
     "連線": "Connection",
     "等待 S2P-XInput-Lite…": "Waiting for S2P-XInput-Lite…",
@@ -15,7 +38,7 @@ EN = {
     "請在 S2P 擴充工具視窗允許「送出鍵盤／滑鼠」與「讀取控制器狀態」": (
         "allow \"keyboard/mouse input\" and \"reading controller state\" in S2P's Extensions window"
     ),
-    "已在 S2P 中手動中斷": "disconnected by hand in S2P",
+    "已在 S2P 中手動中斷": "disconnected manually in S2P",
     "此工具已有另一份在執行": "another copy of this tool is running",
     "協定版本不相容": "incompatible protocol version",
     "尚未連接 S2P-XInput-Lite。": "Not connected to S2P-XInput-Lite.",
@@ -31,21 +54,21 @@ EN = {
     "編輯": "Edit",
     "上移": "Up",
     "下移": "Down",
-    "共 {count} 步，總長 {seconds:.2f} 秒": "{count} steps, {seconds:.2f} s total",
+    "共 {count} 步，總長 {seconds:.2f} 秒": "Steps: {count}, total: {seconds:.2f} s",
     "錄製與播放": "Record and play",
     "匯入...": "Import...",
     "匯出...": "Export...",
     "巨集檔案": "Macro files",
     "所有檔案": "All files",
     "（按住重複時，兩次播放之間的停頓）": "(pause between plays while held)",
-    "提示：Esc 可立即停止，使用前請確認遊戲與服務規範，使用後果由使用者自行負責。": (
+    "提示：Esc 可立即停止。使用前請確認遊戲與服務規範，使用後果由使用者自行負責。": (
         "Tip: Esc stops at once. Check game and service rules before use; you are "
         "responsible for how you use this tool."
     ),
     "觸發鍵": "Trigger",
     "設定觸發鍵...": "Set Trigger...",
     "未設定": "not set",
-    "（按住時重複）": " (hold)",
+    "（按住時重複）": " (hold to repeat)",
     "（按一下播放一次）": " (press)",
     "錄製": "Record",
     "播放": "Play",
@@ -66,18 +89,20 @@ EN = {
         "Not connected to S2P, or \"keyboard/mouse input\" is not allowed."
     ),
     "播放中：{name}": "Playing: {name}",
-    "播放中斷：{error}": "Playback stopped: {error}",
+    "播放中斷：{error}": "Playback interrupted: {error}",
     "上一個巨集尚未停止。": "the previous macro has not stopped yet.",
     "無法開始錄製：{error}": "Could not start recording: {error}",
     "錄製中：直接操作鍵盤與滑鼠，按 Esc 或「停止」結束。": (
         "Recording: use the keyboard and mouse; press Esc or Stop to finish."
     ),
     "錄製中：{seconds:.1f} 秒，{count} 次變化。按 Esc 或「停止」結束。": (
-        "Recording: {seconds:.1f} s, {count} changes. Press Esc or Stop to finish."
+        "Recording: {seconds:.1f} s, changes: {count}. Press Esc or Stop to finish."
     ),
-    "錄製完成：{count} 步。": "Recorded {count} steps.",
+    "錄製完成：{count} 步。": "Recording finished (steps: {count}).",
+    "錄製完成：{count} 步，已達步數上限。": "Recording ended at the step limit (steps: {count}).",
     "沒有錄到任何按鍵。": "Nothing was recorded.",
-    "有 {skipped} 個按鍵 S2P 無法送出，已略過。": "{skipped} key(s) S2P cannot send were skipped.",
+    "有 {skipped} 個按鍵 S2P 無法送出，已略過。": "Keys S2P cannot send were skipped: {skipped}.",
+    "同時按住超過 {limit} 個按鍵，多出的已略過。": "More than {limit} keys were held at once; the extra ones were skipped.",
     # dialogs
     "名稱": "Name",
     "新增巨集": "New Macro",
@@ -90,18 +115,21 @@ EN = {
     ),
     "步驟無效：{error}": "Invalid step: {error}",
     "設定觸發鍵": "Set Trigger",
-    "同時按住這些手把按鍵即播放「{name}」。": "Holding these controller buttons together plays \"{name}\".",
+    "同時按住這些手把按鍵即播放「{name}」。": (
+        "Hold these controller buttons together to play \"{name}\"."
+    ),
     "按一下：播放一次，播放中再按一次停止": "Press: play once; press again while playing to stop",
-    "按住時重複：按住時不停重複播放，放開立即停止": "Hold: repeat while held, stop as soon as it is released",
+    "按住時重複：按住時不停重複播放，放開立即停止": (
+        "Hold to repeat: repeat while held; stop as soon as you let go"
+    ),
     "這裡用的是手把本身的按鍵（映射前）。在 S2P 把觸發鍵設成「無」，遊戲就不會收到它。": (
         "These are the controller's own buttons (before mapping). Map the trigger to "
         "\"None\" in S2P and the game will not see it."
     ),
-    "這組觸發鍵已用於「{name}」。": "This trigger is already used by \"{name}\".",
+    "這組觸發鍵已用於「{name}」。": "This combination is already used by \"{name}\".",
     "清除": "Clear",
     "取消": "Cancel",
     "確定": "OK",
-    "顯示": "Show",
     "結束": "Exit",
     "使用聲明": "Notice",
     "我已了解": "I understand",
@@ -112,18 +140,20 @@ EN = {
         "The window is closed, but S2P-KBM-Macro keeps running in the background "
         "and controller triggers keep working.\nTo show it again, click its name in S2P's tray menu or choose Open in S2P's Extensions window. Disable it there to quit."
     ),
-    "遊戲讀取輸入": "Game input rate",
+    "遊戲讀取頻率": "Game input rate",
     "{hz} Hz 以上": "{hz} Hz or more",
     "{rate} 為 {ms} ms": "{ms} ms at {rate}",
-    "橘色 {short} 步：短於 {ms} ms": "{short} in orange: under {ms} ms",
-    "橘色 {short} 步與重複間隔：短於 {ms} ms": "{short} in orange and the repeat gap: under {ms} ms",
+    "{short} 個橘色步驟：短於 {ms} ms": "Orange steps ({short}): under {ms} ms",
+    "{short} 個橘色步驟與重複間隔：短於 {ms} ms": (
+        "Orange steps ({short}) and repeat gap: under {ms} ms"
+    ),
     "重複間隔：短於 {ms} ms": "Repeat gap: under {ms} ms",
-    "遊戲每秒讀取輸入 {rate}：每個步驟建議至少 {ms} ms，太短時部分遊戲可能讀不到。": (
+    "遊戲讀取頻率 {rate}：每個步驟建議至少 {ms} ms，太短時部分遊戲可能讀不到。": (
         "Game input rate {rate}: keep each step at least {ms} ms; some games miss shorter ones."
     ),
     (
         "遊戲每秒讀取輸入幾次，不一定等於畫面 FPS。\n\n"
-        "大多數遊戲以按鍵事件讀取鍵盤與滑鼠，很短的按鍵也收得到。但逐格讀取按鍵狀態的遊戲，"
+        "大多數遊戲以按鍵事件讀取鍵盤與滑鼠，很短的按鍵也收得到。但每幀讀取一次按鍵狀態的遊戲，"
         "或使用實體鍵鼠輸出（S2P-Sim-Hardware）時，短於一次讀取間隔的按鍵或停頓可能被漏掉。\n\n"
         "短於下列長度的步驟會以橘色標示：{limits}。\n\n"
         "不確定時選 60 Hz，或用巨集實測：\n"

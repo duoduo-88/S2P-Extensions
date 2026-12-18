@@ -110,6 +110,9 @@ class ExtensionClient:
             except OSError:
                 self._drop()
                 raise
+            except ValueError as exc:  # another thread just closed this pipe
+                self._drop()
+                raise ConnectionError("not connected to S2P") from exc
 
     def _receive_locked(self, pipe):
         # The request's own pipe: close() on another thread clears self._pipe.
@@ -129,9 +132,12 @@ class ExtensionClient:
             try:
                 pipe.write(data)
                 reply = self._receive_locked(pipe)
-            except (OSError, ValueError):
+            except OSError:
                 self._drop()
                 raise
+            except ValueError as exc:  # pipe closed by another thread, or a broken reply
+                self._drop()
+                raise ConnectionError("not connected to S2P") from exc
         if reply.get("type") == "error":
             self._drop()  # S2P closes the session after any error
             raise S2PError(str(reply.get("code")), str(reply.get("detail") or ""))

@@ -52,8 +52,42 @@ class SessionTests(unittest.TestCase):
 
         client._pipe = Pipe()
         # What AutoConnection and the tools catch; anything else ends their thread.
-        with self.assertRaises((OSError, ValueError)):
+        with self.assertRaises(ConnectionError):  # shown as "connection lost"
             client.ping()
+        self.assertFalse(client.connected)
+
+    def test_a_broken_reply_is_a_connection_error(self):
+        class Pipe:
+            def write(self, data):
+                pass
+
+            def read(self, size):
+                return b"not json\n"
+
+            def close(self):
+                pass
+
+        client = ExtensionClient("test")
+        client._pipe = Pipe()
+        with self.assertRaises(ConnectionError):
+            client.get_input()
+        self.assertFalse(client.connected)
+
+    def test_closing_while_another_thread_drops_the_pipe_is_silent(self):
+        class Pipe:
+            def write(self, data):
+                raise ValueError("write to closed file")
+
+            def close(self):
+                pass
+
+        client = ExtensionClient("test")
+        client._pipe = Pipe()
+        client.close()  # used to keep a tool from quitting
+        self.assertFalse(client.connected)
+        client._pipe = Pipe()
+        with self.assertRaises(ConnectionError):
+            client.release_all()
 
     def connect_while(self, interrupt):
         """Run ``interrupt(connection)`` during the first connect."""

@@ -327,7 +327,7 @@ class AppTests(unittest.TestCase):
 
     def test_window_shows_output_state_and_mappings(self):
         app = self.app
-        self.assertEqual(app.root.title(), "S2P-Sim-Hardware v0.1.1")
+        self.assertEqual(app.root.title(), "S2P-Sim-Hardware v0.1.2")
         app.sync.step()
         app._render()
         self.assertIn("已連接 S2P", app.connection_label.cget("text"))

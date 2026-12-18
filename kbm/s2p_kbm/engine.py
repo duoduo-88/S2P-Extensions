@@ -9,8 +9,10 @@ import threading
 import time
 from contextlib import contextmanager
 
+from s2p_ext.live_steps import LiveSteps
+
 from .keys import KEY_ORDER, MOUSE_ORDER, VK_TO_KEY
-from .model import MAX_STEP_MS, Step, events_to_steps
+from .model import MAX_KEYS, MAX_STEP_MS, MAX_STEPS, Step, events_to_steps
 
 HEARTBEAT_SECONDS = 0.25   # S2P releases a silent tool's keys after 1 s
 DEFAULT_LOOP_GAP_MS = 50   # keys come up between repeats, so each is a new press
@@ -219,10 +221,13 @@ class KeyboardMouseRecorder:
         self._ignored_mouse = set()
         self.events = []          # (seconds, keys tuple, mouse tuple)
         self.skipped = set()      # virtual keys S2P cannot press
+        self.extra_keys = set()   # keys pressed while MAX_KEYS were already held
         self.stop_requested = threading.Event()
         self._thread = None
         self._thread_id = 0
         self._end_time = None
+        self._live = LiveSteps(events_to_steps)
+        self.limit_reached = False  # ended by itself at MAX_STEPS
 
     # -- event input (hook thread, or tests) --------------------------------
 
@@ -233,6 +238,10 @@ class KeyboardMouseRecorder:
             return
         if not self.events and not keys and not mouse:
             return  # a release before anything was pressed
+        if len(self.events) >= MAX_STEPS:  # a longer macro could not be opened
+            self.limit_reached = True
+            self.stop_requested.set()
+            return
         self.events.append((self._clock(), keys, mouse))
 
     def key(self, vk, down, injected=False):
@@ -248,6 +257,9 @@ class KeyboardMouseRecorder:
                 self.skipped.add(vk)
             return
         with self._lock:
+            if down and name not in self._keys and len(self._keys) >= MAX_KEYS:
+                self.extra_keys.add(name)  # a step cannot hold more keys than S2P allows
+                return
             if down:
                 self._keys.add(name)
             else:
@@ -257,8 +269,11 @@ class KeyboardMouseRecorder:
     def mouse(self, button, down, x=0, y=0, injected=False):
         if injected:
             return
+        # Looked up before taking the lock: the hook must return quickly and
+        # the window thread waits on this lock for every preview.
+        ignored = down and self._ignore_point(x, y)
         with self._lock:
-            if down and self._ignore_point(x, y):
+            if ignored:
                 self._ignored_mouse.add(button)
                 return
             if not down and button in self._ignored_mouse:
@@ -286,7 +301,7 @@ class KeyboardMouseRecorder:
 
     def preview_steps(self):
         with self._lock:
-            return events_to_steps(list(self.events), self._clock(), keep_trailing_neutral=True)
+            return self._live.update(self.events, self._clock())
 
     def finish(self):
         """Stop and return the recorded steps (keys still held are released)."""
@@ -372,6 +387,14 @@ class KeyboardMouseRecorder:
                     pass
             return user32.CallNextHookEx(None, code, wparam, lparam)
 
+        try:
+            # Hooks report physical pixels; ignore_point looks up the window
+            # there, so this thread must use the same unit on every screen.
+            user32.SetThreadDpiAwarenessContext.argtypes = (ctypes.c_void_p,)
+            user32.SetThreadDpiAwarenessContext.restype = ctypes.c_void_p
+            user32.SetThreadDpiAwarenessContext(-4)  # per monitor, version 2
+        except AttributeError:
+            pass  # before Windows 10 1607
         self._thread_id = kernel32.GetCurrentThreadId()
         hooks = [user32.SetWindowsHookExW(13, keyboard, None, 0),  # WH_KEYBOARD_LL
                  user32.SetWindowsHookExW(14, mouse, None, 0)]     # WH_MOUSE_LL

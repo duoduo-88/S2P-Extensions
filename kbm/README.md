@@ -46,8 +46,9 @@ The tool does not create a virtual controller and does not modify S2P.
    under the step table turn orange; see its **?**.
 3. **Set Trigger...** picks the controller buttons and the mode:
    - **Press**: plays once; pressing again while it plays stops it.
-   - **Hold**: repeats while the buttons are held, pausing **Repeat gap ms**
-     (all keys up) after each play, and stops as soon as they are let go.
+   - **Hold to repeat**: repeats while the buttons are held, pausing
+     **Repeat gap ms** (all keys up) after each play, and stops as soon as
+     they are let go.
 
 Triggers use the controller's own buttons, before S2P's mapping. Map the
 trigger button to **None** in S2P and the game never sees it.

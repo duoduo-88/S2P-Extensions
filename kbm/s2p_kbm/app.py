@@ -8,14 +8,17 @@ import sys
 import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog, ttk
+from tkinter import font as tkfont
 
-from s2p_ext import AutoConnection, ExtensionClient
+from s2p_ext import AutoConnection, ExtensionClient, S2PError
 from s2p_ext.help_tip import HelpTip
+from s2p_ext.messages import UserMessageError, error_text
 from s2p_ext.single_instance import SingleInstance
 from s2p_ext.window import (
     bring_to_front,
     center_window,
     enable_dpi_awareness,
+    own_window_at,
     place_fixed,
 )
 
@@ -23,7 +26,17 @@ from . import __version__
 from .engine import KeyboardMouseRecorder, MacroPlayer, TriggerMonitor
 from .i18n import NOTICE, Translator
 from .keys import MOUSE_ORDER, SWITCH_BUTTON_ORDER, format_keys, parse_keys
-from .model import MAX_STEP_MS, MIN_STEP_MS, Macro, MacroFormatError, MacroLibrary, Step
+from .model import (
+    MAX_KEYS,
+    MAX_STEP_MS,
+    MAX_STEPS,
+    MIN_STEP_MS,
+    Macro,
+    MacroFormatError,
+    MacroLibrary,
+    Step,
+    parse_int,
+)
 from .settings import GAME_INPUT_RATES, AppSettings, data_directory
 
 APP_NAME = "S2P-KBM-Macro"  # product name; never translated
@@ -46,7 +59,7 @@ MOUSE_LABEL = {"LEFT": "左鍵", "RIGHT": "右鍵", "MIDDLE": "中鍵"}
 SHORT_STEP_COLOR = "#B45309"
 GAME_INPUT_HELP = (
     "遊戲每秒讀取輸入幾次，不一定等於畫面 FPS。\n\n"
-    "大多數遊戲以按鍵事件讀取鍵盤與滑鼠，很短的按鍵也收得到。但逐格讀取按鍵狀態的遊戲，"
+    "大多數遊戲以按鍵事件讀取鍵盤與滑鼠，很短的按鍵也收得到。但每幀讀取一次按鍵狀態的遊戲，"
     "或使用實體鍵鼠輸出（S2P-Sim-Hardware）時，短於一次讀取間隔的按鍵或停頓可能被漏掉。\n\n"
     "短於下列長度的步驟會以橘色標示：{limits}。\n\n"
     "不確定時選 60 Hz，或用巨集實測：\n"
@@ -107,7 +120,7 @@ class KbmApp:
         self._hold_playing = None   # name of the macro a held trigger is repeating
         self._status = ("就緒", {})
         self._connection_state = ("connecting", "")
-        self._window_rect = (0, 0, 0, 0)
+        self._drawn = None  # (rows, ms, short steps) of a recording already shown
         self.connection = connection_factory(
             self._make_client, self._on_connection,
             on_host_exit=lambda: self._show_requests.put("exit"),
@@ -117,7 +130,6 @@ class KbmApp:
         self.scale = max(1.0, root.winfo_fpixels("1i") / 96.0)
         root.title(APP_TITLE)
         self._set_window_icon()
-        root.minsize(self._px(640), self._px(512))
         # X only closes the window: the tool keeps running (controller triggers
         # still work), and S2P's tray menu or Open shows it again.
         root.protocol("WM_DELETE_WINDOW", self.hide_window)
@@ -129,6 +141,7 @@ class KbmApp:
         if start_hidden:
             root.withdraw()
         self.build()
+        self._update_minsize()
         # The same size and layout as S2P-Joystick-Macro.
         place_fixed(root, self._px(729), self._px(649))
         if not self.settings.notice_accepted and not self.show_notice():
@@ -149,6 +162,20 @@ class KbmApp:
 
     def _px(self, value):
         return int(value * self.scale)
+
+    def _update_minsize(self):
+        """Never narrower than the widest row of this language needs (every
+        label and button readable), and 512 px plus the second line of the
+        connection status, so the smallest window keeps its step rows."""
+        root = self.root
+        # Without the trigger text: a long one wraps instead (_wrap_trigger).
+        trigger = self.trigger_label.cget("text")
+        self.trigger_label.configure(text="")
+        root.update_idletasks()
+        line = tkfont.nametofont("TkDefaultFont").metrics("linespace")
+        root.minsize(max(self._px(640), root.winfo_reqwidth()), self._px(512) + line)
+        self.trigger_label.configure(text=trigger)
+        root.update_idletasks()
 
     # -- connection -------------------------------------------------------------
 
@@ -251,7 +278,7 @@ class KbmApp:
         self.total_label.pack(side="right")
         rate_row = ttk.Frame(steps)
         rate_row.grid(row=2, column=0, columnspan=2, sticky="ew", pady=(6, 0))
-        ttk.Label(rate_row, text=tr("遊戲讀取輸入")).pack(side="left")
+        ttk.Label(rate_row, text=tr("遊戲讀取頻率")).pack(side="left")
         self._rate_labels = {hz: self._rate_label(hz) for hz in GAME_INPUT_RATES}
         self.game_input_var = tk.StringVar(value=self._rate_labels[self.settings.game_input_hz])
         rate_box = ttk.Combobox(
@@ -300,8 +327,9 @@ class KbmApp:
         ttk.Checkbutton(row, text=tr("啟用手把觸發"), variable=self.triggers_var,
                         command=self._triggers_toggled).pack(side="left")
         ttk.Label(row, text=tr("觸發鍵")).pack(side="left", padx=(14, 0))
-        self.trigger_label = ttk.Label(row, text="")
+        self.trigger_label = ttk.Label(row, text="", justify="left")
         self.trigger_label.pack(side="left", padx=(6, 0))
+        row.bind("<Configure>", lambda _event: self.root.after_idle(self._wrap_trigger))
         # Right after the current trigger, not pushed to the far edge.
         ttk.Button(row, text=tr("設定觸發鍵..."), command=self.edit_trigger).pack(side="left", padx=(12, 0))
 
@@ -309,22 +337,38 @@ class KbmApp:
         status = ttk.LabelFrame(body, text=tr("狀態"), padding=8)
         status.grid(row=2, column=1, sticky="ew", pady=(8, 0))
         status.columnconfigure(1, weight=1)
-        ttk.Label(status, text=tr("連線")).grid(row=0, column=0, sticky="w")
-        self.connection_label = tk.Label(status, text="", anchor="w")
-        self.connection_label.grid(row=0, column=1, sticky="w", padx=(8, 0))
-        ttk.Button(status, text="En" if self.settings.language == "zh" else "中", width=4,
-                   command=self.toggle_language).grid(row=0, column=2, sticky="e")
+        ttk.Label(status, text=tr("連線")).grid(row=0, column=0, sticky="nw")
+        # Two lines: some refusals do not fit on one.
+        self.connection_label = tk.Label(status, text="", anchor="nw", justify="left", height=2)
+        self.connection_label.grid(row=0, column=1, sticky="nw", padx=(8, 0))
+        self.language_button = ttk.Button(
+            status, text="En" if self.settings.language == "zh" else "中", width=4,
+            command=self.toggle_language)
+        self.language_button.grid(row=0, column=2, sticky="ne")
         ttk.Label(status, text=tr("目前")).grid(row=1, column=0, sticky="nw", pady=(4, 0))
         # Two fixed lines: status changes never resize or re-flow the window.
         self.status_label = tk.Label(status, text="", anchor="nw", justify="left", height=2,
                                      wraplength=self._px(430))
         self.status_label.grid(row=1, column=1, columnspan=2, sticky="new", padx=(8, 0), pady=(4, 0))
-        ttk.Label(
+        self.tip_label = ttk.Label(
             status, foreground="#666666", wraplength=self._px(480), justify="left",
-            text=tr("提示：Esc 可立即停止，使用前請確認遊戲與服務規範，使用後果由使用者自行負責。"),
-        ).grid(row=2, column=0, columnspan=3, sticky="w", pady=(4, 0))
+            text=tr("提示：Esc 可立即停止。使用前請確認遊戲與服務規範，使用後果由使用者自行負責。"),
+        )
+        self.tip_label.grid(row=2, column=0, columnspan=3, sticky="w", pady=(4, 0))
+        status.bind("<Configure>", lambda _event: self.root.after_idle(self._wrap_status))
 
         self.refresh_macro_list(self.settings.last_macro)
+
+    def _wrap_status(self):
+        """Wrap the status texts at the width they have in this window."""
+        if not self.connection_label.winfo_exists():
+            return
+        inner = self.connection_label.master.winfo_width() - self._px(20)  # padding and border
+        text = inner - self.connection_label.winfo_x() + self._px(8)
+        self.connection_label.configure(
+            wraplength=max(self._px(120), text - self.language_button.winfo_reqwidth() - self._px(8)))
+        self.status_label.configure(wraplength=max(self._px(120), text))
+        self.tip_label.configure(wraplength=max(self._px(120), inner))
 
     # -- macro list ---------------------------------------------------------------
 
@@ -342,6 +386,11 @@ class KbmApp:
 
     def select_macro(self):
         if self.recorder is not None:
+            # The recording goes into this macro: keep showing it as selected.
+            names = self.macro_list.get(0, "end")
+            self.macro_list.selection_clear(0, "end")
+            if self.macro.name in names:
+                self.macro_list.selection_set(names.index(self.macro.name))
             return
         selection = self.macro_list.curselection()
         self.macro = None
@@ -350,7 +399,7 @@ class KbmApp:
             try:
                 self.macro = self.library.load(name)
             except (OSError, MacroFormatError) as exc:
-                self._message(self.tr("無法讀取巨集：{error}").format(error=exc))
+                self._message(self.tr("無法讀取巨集：{error}").format(error=error_text(exc, self.tr)))
             else:
                 self.settings.last_macro = name
                 self._persist_settings()
@@ -363,36 +412,63 @@ class KbmApp:
         if trigger:
             text += self.tr("（按住時重複）") if self.macro.trigger_mode == "hold" else self.tr("（按一下播放一次）")
         self.trigger_label.configure(text=text, foreground="" if trigger else "#888888")
+        self._wrap_trigger()
+
+    def _wrap_trigger(self):
+        """Let a long trigger take a second line instead of being cut off."""
+        label = self.trigger_label
+        if not label.winfo_exists():
+            return
+        row = label.master
+        if row.winfo_width() <= 1:
+            return  # not laid out yet
+        others = sum(child.winfo_reqwidth() for child in row.winfo_children() if child is not label)
+        room = row.winfo_width() - others - self._px(6 + 14 + 12)  # the row's padding
+        label.configure(wraplength=max(self._px(120), room))
 
     def refresh_steps(self, steps=None, select=()):
-        self.tree.delete(*self.tree.get_children())
         if steps is None:
             steps = self.macro.steps if self.macro else []
+        recording = self.recorder is not None
         # While recording, the last step is still growing: not short yet.
-        settled = len(steps) - 1 if self.recorder is not None else len(steps)
-        for index, step in enumerate(steps):
+        settled = max(0, len(steps) - 1) if recording else len(steps)
+        first, total, shorts = 0, 0, 0
+        if recording and self._drawn is not None:
+            # A recording only adds steps: drawing all of them again for every
+            # update would stall the window.  Only the growing row is replaced.
+            first, total, shorts = self._drawn
+            if self.tree.exists(str(first)):
+                self.tree.delete(str(first))
+        else:
+            self.tree.delete(*self.tree.get_children())
+        self._drawn = (first, total, shorts) if recording else None
+        for index in range(first, len(steps)):
+            step = steps[index]
             short = index < settled and step.duration_ms < self.short_step_ms
+            total += step.duration_ms
+            shorts += short
+            if recording and index < settled:
+                self._drawn = (index + 1, total, shorts)
             self.tree.insert("", "end", iid=str(index), values=(
                 index + 1, format_keys(step.keys) or "—",
                 " + ".join(self.tr(MOUSE_LABEL[name]) for name in step.mouse) or "—",
                 step.duration_ms,
             ), tags=("short",) if short else ())
-        self._short_steps = sum(step.duration_ms < self.short_step_ms for step in steps[:settled])
+        self._short_steps = shorts
         self._update_short_note()
         for index in select:
             if 0 <= index < len(steps):
                 self.tree.selection_add(str(index))
-        total = sum(step.duration_ms for step in steps) / 1000.0
         self.total_label.configure(text=self.tr("共 {count} 步，總長 {seconds:.2f} 秒").format(
-            count=len(steps), seconds=total))
+            count=len(steps), seconds=total / 1000))
 
     def _save_macro(self):
         try:
             self.library.save(self.macro)
-        except OSError as exc:
+        except (OSError, MacroFormatError) as exc:
             # Shown from its own event: a recording is saved inside _tick, and
             # waiting for the dialog there would stop the timer.
-            text = self.tr("無法儲存巨集：{error}").format(error=exc)
+            text = self.tr("無法儲存巨集：{error}").format(error=error_text(exc, self.tr))
             self.root.after(0, lambda: self._message(text))
         self._set_triggers(self.library.trigger_settings())
 
@@ -418,7 +494,8 @@ class KbmApp:
         return result[0] if result else None
 
     def _unique(self, name, current=None):
-        if name != current and self.library.exists(name):
+        same = current and self.library.same_file(name, current)  # for example only a -> A
+        if not same and self.library.exists(name):
             self._message(self.tr("已有同名巨集。"))
             return False
         return True
@@ -441,7 +518,8 @@ class KbmApp:
             try:
                 self.library.rename(old, name)
             except (OSError, MacroFormatError) as exc:
-                self._message(self.tr("無法儲存巨集：{error}").format(error=exc))
+                self._message(self.tr("無法重新命名巨集：{error}").format(
+                    error=error_text(exc, self.tr)))
                 return
             self.refresh_macro_list(name)
 
@@ -463,12 +541,19 @@ class KbmApp:
         try:
             macro = MacroLibrary.load_file(path)
         except (OSError, MacroFormatError) as exc:
-            self._message(self.tr("無法讀取巨集：{error}").format(error=exc))
+            self._message(self.tr("無法讀取巨集：{error}").format(error=error_text(exc, self.tr)))
             return
         macro.name = self._free_name(macro.name)
+        twin = next((name for name, (buttons, _mode) in self._triggers.items()
+                     if macro.trigger and set(buttons) == set(macro.trigger)), None)
+        if twin is not None:
+            # Only one of two macros with the same trigger would ever play.
+            macro.trigger, macro.trigger_mode = (), "press"
         self.macro = macro
         self._save_macro()
         self.refresh_macro_list(macro.name)
+        if twin is not None:
+            self._message(self.tr("觸發鍵與「{name}」相同，已清除匯入巨集的觸發鍵。").format(name=twin))
 
     def export_macro(self):
         if self.macro is None:
@@ -481,14 +566,18 @@ class KbmApp:
         if path:
             try:
                 MacroLibrary.write_file(self.macro, path)
-            except OSError as exc:
-                self._message(self.tr("無法儲存巨集：{error}").format(error=exc))
+            except (OSError, MacroFormatError) as exc:
+                self._message(self.tr("無法儲存巨集：{error}").format(error=error_text(exc, self.tr)))
 
     def delete_macro(self):
         if self.macro is None or self._busy():
             return
         if self._message(self.tr("刪除巨集「{name}」？").format(name=self.macro.name), ask=True):
-            self.library.delete(self.macro.name)
+            try:
+                self.library.delete(self.macro.name)
+            except OSError as exc:
+                self._message(self.tr("無法刪除巨集：{error}").format(error=exc))
+                return
             self.macro = None
             self.refresh_macro_list()
 
@@ -505,6 +594,9 @@ class KbmApp:
 
     def add_step(self):
         if not self._need_macro():
+            return
+        if len(self.macro.steps) >= MAX_STEPS:
+            self._message(self.tr("已達 {limit} 步上限，無法再新增步驟。").format(limit=MAX_STEPS))
             return
         step = self.edit_step_dialog(Step(100))
         if step is not None:
@@ -569,7 +661,7 @@ class KbmApp:
         ttk.Spinbox(frame, from_=MIN_STEP_MS, to=MAX_STEP_MS, increment=10, width=10,
                     textvariable=duration).grid(row=3, column=1, sticky="w", padx=(8, 0), pady=(10, 0))
         ttk.Label(frame, foreground="#666666", wraplength=self._px(360), justify="left",
-                  text=tr("遊戲每秒讀取輸入 {rate}：每個步驟建議至少 {ms} ms，太短時部分遊戲可能讀不到。").format(
+                  text=tr("遊戲讀取頻率 {rate}：每個步驟建議至少 {ms} ms，太短時部分遊戲可能讀不到。").format(
                       rate=self._rate_labels[self.settings.game_input_hz], ms=self.short_step_ms)).grid(
             row=4, column=1, sticky="w", padx=(8, 0), pady=(2, 0))
         result = []
@@ -577,10 +669,10 @@ class KbmApp:
         def accept():
             try:
                 parsed = parse_keys(keys.get())
-                ms = int(duration.get())
+                ms = parse_int(duration.get(), MIN_STEP_MS, MAX_STEP_MS, "持續時間")
                 result.append(Step(ms, parsed, tuple(name for name, var in mouse.items() if var.get())))
-            except (ValueError, MacroFormatError) as exc:
-                self._message(tr("步驟無效：{error}").format(error=exc), parent=dialog)
+            except UserMessageError as exc:
+                self._message(tr("步驟無效：{error}").format(error=error_text(exc, tr)), parent=dialog)
                 return
             dialog.destroy()
 
@@ -690,9 +782,9 @@ class KbmApp:
         short = getattr(self, "_short_steps", 0)
         gap_short = self._gap_plays_short()
         if short and gap_short:
-            text = self.tr("橘色 {short} 步與重複間隔：短於 {ms} ms")
+            text = self.tr("{short} 個橘色步驟與重複間隔：短於 {ms} ms")
         elif short:
-            text = self.tr("橘色 {short} 步：短於 {ms} ms")
+            text = self.tr("{short} 個橘色步驟：短於 {ms} ms")
         elif gap_short:
             text = self.tr("重複間隔：短於 {ms} ms")
         else:
@@ -710,6 +802,7 @@ class KbmApp:
         if self.recorder is None:
             self.refresh_steps(select=self._selected_steps())
         else:
+            self._drawn = None  # the next update redraws every row with the new limit
             self._update_short_note()
 
     def _update_trigger_monitor(self):
@@ -783,7 +876,7 @@ class KbmApp:
         try:
             macro = self.macro if self.macro and self.macro.name == name else self.library.load(name)
         except (OSError, MacroFormatError) as exc:
-            self._set_status("無法讀取巨集：{error}", error=exc)
+            self._set_status("無法讀取巨集：{error}", error=lambda exc=exc: error_text(exc, self.tr))
             return False
         if not macro.steps:
             self._set_status("「{name}」沒有任何步驟。", name=name)
@@ -802,7 +895,7 @@ class KbmApp:
                              name=name,
                              on_finished=lambda done, error: self._finished.put((name, done, error)))
         except RuntimeError:  # the previous playback did not stop in time
-            self._set_status("播放中斷：{error}", error=self.tr("上一個巨集尚未停止。"))
+            self._set_status("播放中斷：{error}", error=lambda: self.tr("上一個巨集尚未停止。"))
             return False
         self._set_status("播放中：{name}", name=name)
         return True
@@ -828,25 +921,17 @@ class KbmApp:
             return
         if self.player.running:
             self.player.stop()
-        self._update_window_rect()
-        recorder = self._recorder_factory(ignore_point=self._inside_window)
+        # Only clicks that really reach this tool's windows are left out, not
+        # those on a game covering them.
+        recorder = self._recorder_factory(ignore_point=own_window_at)
         try:
             recorder.start()
         except OSError as exc:
             self._set_status("無法開始錄製：{error}", error=exc)
             return
         self.recorder = recorder
+        self._drawn = None
         self._set_status("錄製中：直接操作鍵盤與滑鼠，按 Esc 或「停止」結束。")
-
-    def _update_window_rect(self):
-        root = self.root
-        self._window_rect = (root.winfo_rootx(), root.winfo_rooty(),
-                             root.winfo_rootx() + root.winfo_width(),
-                             root.winfo_rooty() + root.winfo_height())
-
-    def _inside_window(self, x, y):
-        left, top, right, bottom = self._window_rect  # read by the hook thread
-        return left <= x < right and top <= y < bottom
 
     def _finish_recording(self):
         recorder, self.recorder = self.recorder, None
@@ -855,18 +940,30 @@ class KbmApp:
         if steps:
             self.macro.steps = steps
             self._save_macro()
-            self._set_status("錄製完成：{count} 步。", count=len(steps))
+            self._set_status("錄製完成：{count} 步，已達步數上限。" if recorder.limit_reached
+                             else "錄製完成：{count} 步。", count=len(steps))
         else:
             self._set_status("沒有錄到任何按鍵。")
         if skipped:
             self._status = (self._status[0] + "\n" + "有 {skipped} 個按鍵 S2P 無法送出，已略過。",
                             dict(self._status[1], skipped=skipped))
+        if recorder.extra_keys:
+            self._status = (self._status[0] + "\n" + "同時按住超過 {limit} 個按鍵，多出的已略過。",
+                            dict(self._status[1], limit=MAX_KEYS))
         self.refresh_steps()
 
     # -- status, settings, language -------------------------------------------------
 
     def _set_status(self, text, **values):
         self._status = (text, values)
+
+    def _link_error(self, exc):
+        """Why playback lost S2P, in the selected language."""
+        if isinstance(exc, S2PError):
+            return self.tr(REJECT_REASON.get(exc.code, exc.code))
+        if isinstance(exc, OSError):
+            return self.tr("與 S2P 的連線已中斷")
+        return error_text(exc, self.tr)
 
     def _render(self):
         tr = self.tr
@@ -886,7 +983,8 @@ class KbmApp:
         self.connection_label.configure(text=f"● {text}", fg=COLORS.get(state, COLORS["connecting"]))
         source, values = self._status
         lines = [tr(line) for line in source.split("\n")]
-        self.status_label.configure(text="\n".join(lines).format(**values))
+        shown = {key: value() if callable(value) else value for key, value in values.items()}
+        self.status_label.configure(text="\n".join(lines).format(**shown))
         busy = self.recorder is not None
         self.record_button.state(["disabled"] if busy or self.player.running else ["!disabled"])
         self.play_button.state(["disabled"] if busy or self.player.running else ["!disabled"])
@@ -902,9 +1000,10 @@ class KbmApp:
         self.settings.language = "en" if self.settings.language == "zh" else "zh"
         self.tr.language = self.settings.language
         self._persist_settings()
+        self._drawn = None
         self.build()
         root = self.root
-        root.update_idletasks()
+        self._update_minsize()
         if root.winfo_reqwidth() > root.winfo_width() or root.winfo_reqheight() > root.winfo_height():
             # Grow only: never shrink or bounce.
             root.geometry(f"{max(root.winfo_width(), root.winfo_reqwidth())}x"
@@ -1089,12 +1188,11 @@ class KbmApp:
                 break
             if not self.player.running:
                 if error is not None:
-                    self._set_status("播放中斷：{error}", error=error)
+                    self._set_status("播放中斷：{error}", error=lambda error=error: self._link_error(error))
                 elif self._status[0] == "播放中：{name}":
                     self._set_status("就緒")
         recorder = self.recorder
         if recorder is not None:
-            self._update_window_rect()
             if recorder.stop_requested.is_set():
                 self._finish_recording()
             else:

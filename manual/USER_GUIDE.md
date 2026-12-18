@@ -222,9 +222,10 @@ gyro and button mapping keep working as before.
 | "Windows protected your PC", or antivirus removed the tool | See [1.3](#13-if-windows-blocks-a-tool). |
 | The tool says **Waiting for S2P-XInput-Lite…** | Make sure S2P-XInput-Lite v0.8.2 or later (v0.8.4 for S2P-Sim-Hardware and S2P-KBM-Macro) is running, its connection is started, and the tool is enabled in the Extensions list. |
 | S2P never asked for permissions | The window appears only while S2P's main window is shown, and only for permissions you have not answered. Tick them in the Extensions window instead. |
-| **unauthorized** | Add this exact EXE in S2P's Extensions window. A copy in another folder counts as a different tool. |
-| **another extension tool controls the same stick** | Another enabled tool claimed that stick. Disable one of them or let one tool control the stick. |
+| **not authorized** | Add this exact EXE in S2P's Extensions window. A copy in another folder counts as a different tool. |
+| **another extension tool already controls the stick** | Another enabled tool claimed that stick. Disable one of them or let one tool control the stick. |
 | **S2P granted no permission** | Allow the permissions the tool asks for, or tick them for the tool in S2P's Extensions window. |
+| S2P-Joystick-Macro: recording or playback interrupted, **S2P withdrew a permission this needs** | Tick the tool's permissions again in S2P's Extensions window, then record or play again. |
 | **disconnected manually in S2P** | Select the tool in S2P and choose **Open**. |
 | **another copy of this tool is running** | Close the other copy, or use the one that is already running. |
 | **incompatible protocol version** | Update S2P-XInput-Lite and the tool to matching releases. |

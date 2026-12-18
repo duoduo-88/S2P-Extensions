@@ -11,7 +11,7 @@ EN = {
     "未允許「實體鍵鼠輸出」權限，請在 S2P 擴充工具視窗勾選": (
         "allow \"hardware keyboard/mouse output\" in S2P's Extensions window"
     ),
-    "已在 S2P 中手動中斷": "disconnected by hand in S2P",
+    "已在 S2P 中手動中斷": "disconnected manually in S2P",
     "此工具已有另一份在執行": "another copy of this tool is running",
     "協定版本不相容": "incompatible protocol version",
     "實體輸出": "Hardware output",
@@ -73,7 +73,6 @@ EN = {
     ),
     "確定": "OK",
     "取消": "Cancel",
-    "顯示": "Show",
     "結束": "Exit",
     (
         "視窗已關閉，S2P-Sim-Hardware 仍在背景執行，實體輸出維持有效。\n"

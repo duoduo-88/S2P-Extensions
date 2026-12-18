@@ -2,9 +2,14 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 import _paths  # noqa: F401
 
+from s2p_ext.messages import error_text
+
+from s2p_macro import model
+from s2p_macro.i18n import Translator
 from s2p_macro.model import (
     Macro,
     MacroFormatError,
@@ -13,6 +18,7 @@ from s2p_macro.model import (
     events_to_steps,
     safe_file_stem,
 )
+from s2p_macro.settings import AppSettings
 
 
 class StepTests(unittest.TestCase):
@@ -88,6 +94,62 @@ class RecordingConversionTests(unittest.TestCase):
         self.assertEqual(events_to_steps([(0.0, Step(1, ("B",)))], 0.25), [Step(250, ("B",))])
 
 
+class FileTests(unittest.TestCase):
+    def test_files_copied_or_renamed_by_hand_open_by_their_file_name(self):
+        with tempfile.TemporaryDirectory() as folder:
+            library = MacroLibrary(folder)
+            library.save(Macro("One", [Step(10)]))
+            text = Path(folder, "One.json").read_text(encoding="utf-8")
+            long_name = "x" * 90  # longer than the names this tool gives files
+            for stem in ("Copy", long_name):
+                Path(folder, f"{stem}.json").write_text(text, encoding="utf-8")
+            self.assertEqual(library.names(), ["Copy", "One", long_name])
+            for name in library.names():
+                self.assertEqual(library.load(name).name, name)
+            library.delete(long_name)
+            self.assertEqual(library.names(), ["Copy", "One"])
+
+    def test_files_with_a_byte_order_mark_are_read(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder, "notepad.json")
+            path.write_text(json.dumps(Macro("N", [Step(10)]).to_dict()), encoding="utf-8-sig")
+            self.assertEqual(MacroLibrary.load_file(path).name, "N")
+            path.write_text('{"language": "en"}', encoding="utf-8-sig")
+            self.assertEqual(AppSettings.load(path).language, "en")
+
+    def test_a_macro_too_long_to_open_is_not_saved(self):
+        with tempfile.TemporaryDirectory() as folder:
+            library = MacroLibrary(folder)
+            with patch.object(model, "MAX_STEPS", 2):
+                library.save(Macro("Full", [Step(10)] * 2))
+                self.assertEqual(library.names(), ["Full"])
+                with self.assertRaises(MacroFormatError):
+                    library.save(Macro("Full", [Step(10)] * 3))
+                self.assertEqual(len(library.load("Full").steps), 2)
+
+    def test_rename_by_case_and_a_locked_old_file(self):
+        with tempfile.TemporaryDirectory() as folder:
+            library = MacroLibrary(folder)
+            library.save(Macro("one", [Step(10)]))
+            self.assertTrue(library.same_file("one", "ONE"))
+            library.rename("one", "ONE")
+            self.assertEqual(library.names(), ["ONE"])
+            with patch.object(Path, "unlink", autospec=True, side_effect=self._locked("ONE")):
+                with self.assertRaises(PermissionError):
+                    library.rename("ONE", "Two")
+            self.assertEqual(library.names(), ["ONE"])  # not a second copy
+
+    @staticmethod
+    def _locked(stem):
+        unlink = Path.unlink
+
+        def call(path, *args, **kwargs):
+            if path.stem.upper() == stem:
+                raise PermissionError("in use")
+            return unlink(path, *args, **kwargs)
+        return call
+
+
 class LibraryTests(unittest.TestCase):
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()
@@ -131,6 +193,29 @@ class LibraryTests(unittest.TestCase):
 
 
 
+class ReviewFixTests(unittest.TestCase):
+    def test_a_leftover_temp_file_is_not_a_macro(self):
+        with tempfile.TemporaryDirectory() as folder:
+            library = MacroLibrary(Path(folder))
+            library.save(Macro("Foo", [Step(10)], trigger=("A", "B")))
+            text = (Path(folder) / "Foo.json").read_text(encoding="utf-8")
+            (Path(folder) / ".tmp-abc123.json").write_text(text, encoding="utf-8")
+            self.assertEqual(library.names(), ["Foo"])
+            self.assertEqual(list(library.trigger_settings()), ["Foo"])
+
+    def test_version_errors_read_naturally(self):
+        tr = Translator("en")
+        data = Macro("A", [Step(10)]).to_dict()
+        del data["version"]
+        with self.assertRaises(MacroFormatError) as missing:
+            Macro.from_dict(data)
+        self.assertEqual(error_text(missing.exception, tr), "the macro version is missing")
+        data["version"] = 99
+        with self.assertRaises(MacroFormatError) as other:
+            Macro.from_dict(data)
+        self.assertEqual(str(other.exception), "不支援的巨集版本：99")
+
+
 class TriggerFileTests(unittest.TestCase):
     def test_trigger_round_trip_and_library_map(self):
         macro = Macro("Dash", [Step(10, ("B",))], trigger=("y", "BACK"))
@@ -161,6 +246,20 @@ class TriggerFileTests(unittest.TestCase):
         data["trigger_mode"] = "turbo"
         with self.assertRaises(MacroFormatError):
             Macro.from_dict(data)
+
+    def test_errors_for_the_user_follow_the_language(self):
+        for action, chinese, english in (
+            (lambda: model.parse_int("abc", 1, 600000, "持續時間"),
+             "「持續時間」必須是 1 到 600000 的整數", "Duration must be a whole number from 1 to 600000"),
+            (lambda: Step(10, lt=256), "「LT」必須是 0 到 255 的整數",
+             "LT must be a whole number from 0 to 255"),
+            (lambda: Step(10, ("TURBO",)), "未知的按鍵：TURBO", "unknown button(s): TURBO"),
+        ):
+            with self.subTest(chinese), self.assertRaises(MacroFormatError) as caught:
+                action()
+            self.assertEqual(error_text(caught.exception, Translator("zh")), chinese)
+            self.assertEqual(error_text(caught.exception, Translator("en")), english)
+        self.assertEqual(error_text(OSError("disk full"), Translator("en")), "disk full")
 
     def test_bad_trigger_is_rejected(self):
         data = Macro("x", [Step(10)]).to_dict()
