@@ -87,6 +87,8 @@ tool is connected, and **Waiting for S2P-XInput-Lite…** while it is not.
   the sticks as well; small movements near the center are ignored.
 - If nothing was pressed, no macro is created and **Now** shows **No input was
   recorded.**
+- A macro holds at most 100,000 steps; recording ends by itself when it
+  reaches that many.
 
 ## 4. Playback
 

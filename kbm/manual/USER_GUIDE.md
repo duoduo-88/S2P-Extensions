@@ -47,6 +47,10 @@ skips other keys (for example punctuation and the number pad) and says how
 many were skipped. Recording only observes input; clicks on the tool's own
 window and keys sent by software are not recorded.
 
+A step holds at most 16 keys at once and a macro at most 100,000 steps.
+Recording skips keys pressed while 16 are already held, and ends by itself at
+the step limit.
+
 ### Game input rate
 
 Most games read the keyboard and mouse as key events, so even very short

@@ -225,7 +225,7 @@ gyro and button mapping keep working as before.
 | **not authorized** | Add this exact EXE in S2P's Extensions window. A copy in another folder counts as a different tool. |
 | **another extension tool already controls the stick** | Another enabled tool claimed that stick. Disable one of them or let one tool control the stick. |
 | **S2P granted no permission** | Allow the permissions the tool asks for, or tick them for the tool in S2P's Extensions window. |
-| Recording or playback interrupted: **S2P withdrew a permission this needs** | Tick the tool's permissions again in S2P's Extensions window, then record or play again. |
+| S2P-Joystick-Macro: recording or playback interrupted, **S2P withdrew a permission this needs** | Tick the tool's permissions again in S2P's Extensions window, then record or play again. |
 | **disconnected manually in S2P** | Select the tool in S2P and choose **Open**. |
 | **another copy of this tool is running** | Close the other copy, or use the one that is already running. |
 | **incompatible protocol version** | Update S2P-XInput-Lite and the tool to matching releases. |
