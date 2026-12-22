@@ -11,7 +11,7 @@ from __future__ import annotations
 import threading
 from dataclasses import dataclass
 
-from s2p_ext import S2PError
+from s2p_ext import STOP_WAIT_SECONDS, S2PError
 
 # Mapping targets without a USB keyboard usage; S2P keeps injecting them.
 SOFTWARE_KEY_PREFIXES = ("VOLUME_", "VK_VOLUME_", "MEDIA_", "VK_MEDIA_", "XF86AUDIO")
@@ -84,7 +84,7 @@ class HardwareSync:
         self._stop.set()
         self._wake.set()
         if self._thread is not None and self._thread is not threading.current_thread():
-            self._thread.join(2.0)
+            self._thread.join(STOP_WAIT_SECONDS)
             if self._thread.is_alive():
                 return  # S2P does not answer; it reverts when this tool disconnects
         client = self._get_client()

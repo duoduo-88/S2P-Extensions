@@ -223,6 +223,27 @@ class PlayerTests(unittest.TestCase):
         player.stop()
         self.assertFalse(player.running)
 
+    def test_stop_does_not_wait_for_a_silent_s2p(self):
+        sending, answer, released = threading.Event(), threading.Event(), threading.Event()
+        self.addCleanup(answer.set)
+
+        def send(*_state):
+            sending.set()
+            answer.wait(10)
+
+        player = MacroPlayer(send, released.set)
+        player.play([Step(20, ("F7",))], loops=0)
+        self.assertTrue(sending.wait(2))
+        started = time.monotonic()
+        player.stop()
+        self.assertLess(time.monotonic() - started, 1.0)
+        with self.assertRaises(RuntimeError):  # never two playbacks at once
+            player.play([Step(20, ("F7",))])
+        answer.set()  # S2P goes on: everything is released
+        self.assertTrue(released.wait(2))
+        player.stop()
+        self.assertFalse(player.running)
+
     def test_hold_mode_repeats_until_stopped(self):
         sent = []
         player = MacroPlayer(lambda keys, mouse: sent.append(keys), lambda: None)
@@ -256,6 +277,30 @@ class TriggerTests(unittest.TestCase):
         self.assertEqual(monitor.process({"frame": 2, "switch_buttons": []}), [])  # same frame
         self.assertEqual(monitor.process({"frame": 3, "switch_buttons": []}),
                          [("release", "one"), ("release", "two")])
+
+
+    def test_an_answer_after_stop_starts_nothing(self):
+        asked, answer = threading.Event(), threading.Event()
+        self.addCleanup(answer.set)
+        events = []
+
+        def get_input():
+            asked.set()
+            answer.wait(10)
+            return {"frame": 1, "buttons": ["LB"], "switch_buttons": ["L"]}
+
+        monitor = TriggerMonitor(get_input, lambda *event: events.append(event))
+        monitor.set_triggers({"m": ("L",)})
+        monitor.start()
+        self.assertTrue(asked.wait(2))
+        started = time.monotonic()
+        monitor.stop()
+        self.assertLess(time.monotonic() - started, 0.9)
+        answer.set()
+        monitor.stop()
+        self.assertFalse(monitor.running)
+        self.assertEqual(events, [])
+        self.assertEqual(monitor.held, frozenset())
 
 
 class TextTests(unittest.TestCase):

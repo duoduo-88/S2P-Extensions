@@ -12,6 +12,9 @@ PROTOCOL_VERSION = 1
 DEFAULT_PIPE = r"\\.\pipe\S2P-XInput-Lite.Extensions"
 # S2P clears a tool's held input after 1000 ms of silence; resend well inside it.
 HEARTBEAT_SECONDS = 0.25
+# How long stopping waits for a background thread.  It ends within milliseconds
+# unless S2P does not answer, and the window must not freeze until it does.
+STOP_WAIT_SECONDS = 0.3
 BUTTON_NAMES = (
     "A", "B", "X", "Y", "LB", "RB", "BACK", "START", "GUIDE",
     "L_STK", "R_STK", "UP", "DOWN", "LEFT", "RIGHT",
@@ -320,6 +323,7 @@ class AutoConnection:
         self._wake = threading.Event()
         self._thread = None
         self.client = None
+        self._candidate = None  # a client still connecting
         self._client_lock = threading.Lock()
         self._session = 0  # a connect begun before this changed is outdated
         self.state = "connecting"
@@ -341,6 +345,9 @@ class AutoConnection:
     def stop(self):
         self._stop.set()
         self.reconnect()  # _run ends instead of connecting again
+        candidate = self._candidate
+        if candidate is not None:
+            candidate.close()  # S2P may not be answering its handshake
         with self._host_lock:
             watcher, self._host_watcher = self._host_watcher, None
         if watcher is not None:
@@ -387,7 +394,7 @@ class AutoConnection:
                 self.client = None
                 self._report("connecting")
             session = self._session
-            candidate = self._factory()
+            candidate = self._candidate = self._factory()
             delay = self._retry
             try:
                 candidate.connect()

@@ -1491,9 +1491,9 @@ class MacroApp:
             self.stop_all()  # playback always releases its input first
             self._save_options()
         finally:
+            self.connection.stop()  # first: it cancels a request S2P does not answer
             if self._trigger_monitor is not None:
                 self._trigger_monitor.stop()
-            self.connection.stop()
             if self._tick_job is not None:
                 self.root.after_cancel(self._tick_job)
                 self._tick_job = None

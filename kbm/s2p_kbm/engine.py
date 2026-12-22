@@ -9,6 +9,7 @@ import threading
 import time
 from contextlib import contextmanager
 
+from s2p_ext import STOP_WAIT_SECONDS
 from s2p_ext.live_steps import LiveSteps
 
 from .keys import KEY_ORDER, MOUSE_ORDER, VK_TO_KEY
@@ -79,7 +80,7 @@ class MacroPlayer:
     def stop(self, wait=True):
         self._stop.set()
         if wait and self._thread is not None and self._thread is not threading.current_thread():
-            self._thread.join(2.0)
+            self._thread.join(STOP_WAIT_SECONDS)
 
     def _advance(self, deadline, seconds):
         """The end of the next ``seconds``, on schedule unless far behind."""
@@ -176,7 +177,7 @@ class TriggerMonitor:
     def stop(self):
         self._stop.set()
         if self._thread is not None and self._thread is not threading.current_thread():
-            self._thread.join(1.0)
+            self._thread.join(STOP_WAIT_SECONDS)
 
     def process(self, reply):
         """Handle one ``get_input`` reply; return its ``[(event, name), ...]``."""
@@ -205,6 +206,8 @@ class TriggerMonitor:
             except Exception as exc:  # S2P went away; the app restarts us
                 self.error = exc
                 return
+            if self._stop.is_set():
+                return  # answered after stop(): another monitor may have taken over
             for event, name in self.process(reply):
                 self._on_trigger(event, name)
             self._stop.wait(self._poll)
