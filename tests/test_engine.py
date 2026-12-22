@@ -75,6 +75,30 @@ class PlayerTests(unittest.TestCase):
         self.assertEqual(self.s2p.releases, 1)
         self.assertEqual(finished, [(1, None)])
 
+    def test_playback_goes_on_from_now_after_falling_far_behind(self):
+        s2p, jump = FakeS2P(), [0.0]
+        player = MacroPlayer(s2p.send, s2p.release, clock=lambda: time.perf_counter() + jump[0])
+        player.play([Step(20, ("A",)), Step(20)], loops=0)
+        time.sleep(0.1)
+        before = len(s2p.sent)
+        jump[0] = 3600.0  # the PC slept for an hour
+        time.sleep(0.2)
+        self.assertLess(len(s2p.sent) - before, 20)  # used to send thousands
+        player.stop()
+        self.assertFalse(player.running)
+
+    def test_stop_works_while_every_step_is_late(self):
+        s2p = FakeS2P()
+
+        def slow(step, sticks):
+            time.sleep(0.003)
+
+        player = MacroPlayer(slow, s2p.release)
+        player.play([Step(1, ("A",)), Step(1)], loops=0, loop_gap_ms=0)
+        time.sleep(0.05)
+        player.stop()
+        self.assertFalse(player.running)
+
     def test_long_holds_send_heartbeats(self):
         self.player.play([Step(700, ("A",))])
         self.assertTrue(wait_done(self.player))
@@ -88,6 +112,27 @@ class PlayerTests(unittest.TestCase):
         self.assertTrue(wait_done(self.player))
         buttons = [item[1].buttons for item in self.s2p.sent]
         self.assertEqual(buttons, [("A",), (), ("A",), (), ("A",)])
+
+    def test_stop_does_not_wait_for_a_silent_s2p(self):
+        sending, answer, released = threading.Event(), threading.Event(), threading.Event()
+        self.addCleanup(answer.set)
+
+        def send(*_state):
+            sending.set()
+            answer.wait(10)
+
+        player = MacroPlayer(send, released.set)
+        player.play([Step(20, ("A",))], loops=0)
+        self.assertTrue(sending.wait(2))
+        started = time.monotonic()
+        player.stop()
+        self.assertLess(time.monotonic() - started, 1.0)
+        with self.assertRaises(RuntimeError):  # never two playbacks at once
+            player.play([Step(20, ("A",))])
+        answer.set()  # S2P goes on: everything is released
+        self.assertTrue(released.wait(2))
+        player.stop()
+        self.assertFalse(player.running)
 
     def test_stop_releases_immediately(self):
         finished = []
@@ -203,6 +248,14 @@ class RecorderTests(unittest.TestCase):
         self.assertEqual(recorder.frames_missed, 0)
         self.assertEqual(recorder.frames_seen, len(script))
 
+    def test_an_unknown_button_ends_recording_with_an_error(self):
+        replies = iter([{"frame": 1, "buttons": ["A"]}, {"frame": 2, "buttons": ["NEW"]}])
+        recorder = MacroRecorder(lambda: next(replies), poll_seconds=0.001)
+        recorder.start()
+        recorder._thread.join(2)
+        self.assertIn("NEW", str(recorder.error))
+        self.assertEqual([step.buttons for step in recorder.stop()], [("A",)])
+
     def test_connection_error_stops_recording(self):
         def get_input():
             raise ConnectionError("gone")
@@ -279,6 +332,29 @@ class TriggerMonitorTests(unittest.TestCase):
         frames = [[], ["BACK", "Y", "X"], []]
         fired = self.run_script(frames, {"Small": ("BACK", "Y"), "Big": ("BACK", "Y", "X")})
         self.assertEqual(fired, ["Big"])
+
+    def test_an_answer_after_stop_starts_nothing(self):
+        asked, answer = threading.Event(), threading.Event()
+        self.addCleanup(answer.set)
+        events = []
+
+        def get_input():
+            asked.set()
+            answer.wait(10)
+            return {"frame": 1, "buttons": ["LB"], "switch_buttons": ["L"]}
+
+        monitor = engine.TriggerMonitor(get_input, lambda *event: events.append(event))
+        monitor.set_triggers({"m": ("LB",)})
+        monitor.start()
+        self.assertTrue(asked.wait(2))
+        started = time.monotonic()
+        monitor.stop()
+        self.assertLess(time.monotonic() - started, 0.9)
+        answer.set()
+        monitor.stop()
+        self.assertFalse(monitor.running)
+        self.assertEqual(events, [])
+        self.assertEqual(monitor.held, frozenset())
 
     def test_lost_connection_stops_the_monitor(self):
         def get_input():

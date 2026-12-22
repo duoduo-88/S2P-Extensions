@@ -27,6 +27,7 @@ from .engine import KeyboardMouseRecorder, MacroPlayer, TriggerMonitor
 from .i18n import NOTICE, Translator
 from .keys import MOUSE_ORDER, SWITCH_BUTTON_ORDER, format_keys, parse_keys
 from .model import (
+    MAX_FILE_STEM,
     MAX_KEYS,
     MAX_STEP_MS,
     MAX_STEPS,
@@ -63,7 +64,7 @@ GAME_INPUT_HELP = (
     "或使用實體鍵鼠輸出（S2P-Sim-Hardware）時，短於一次讀取間隔的按鍵或停頓可能被漏掉。\n\n"
     "短於下列長度的步驟會以橘色標示：{limits}。\n\n"
     "不確定時選 60 Hz，或用巨集實測：\n"
-    "1. 做一個 10 ms 按鍵、接著 100 ms 以上不按鍵的巨集，重複 20 次；停頓要比該動作的冷卻時間長。\n"
+    "1. 做一個 40 步的巨集：10 ms 按鍵與 100 ms 以上不按鍵交替 20 次；停頓要比該動作的冷卻時間長。\n"
     "2. 數遊戲做出反應的次數，例如角色跳了幾下、開了幾槍。\n"
     "3. 約 6 次有反應是 30 Hz，約 12 次是 60 Hz；20 次都有反應就選 144 Hz 以上。"
 )
@@ -116,6 +117,7 @@ class KbmApp:
         self._finished = queue.SimpleQueue()
         self._trigger_events = queue.SimpleQueue()
         self._trigger_monitor = None
+        self._trigger_held = frozenset()  # buttons the last monitor saw held
         self._triggers = {}
         self._hold_playing = None   # name of the macro a held trigger is repeating
         self._status = ("就緒", {})
@@ -526,7 +528,11 @@ class KbmApp:
     def _free_name(self, base):
         name, number = base, 2
         while self.library.exists(name):
-            name, number = f"{base} ({number})", number + 1
+            # Within the part of the name its file name keeps, or a long name
+            # would lead to the same file with every number.
+            suffix = f" ({number})"
+            name = base[:MAX_FILE_STEM - len(suffix)].rstrip() + suffix
+            number += 1
         return name
 
     def import_macro(self):
@@ -815,14 +821,17 @@ class KbmApp:
         if monitor is not None and (not wanted or not monitor.running
                                     or monitor.source != client.get_input):
             monitor.stop()
+            self._trigger_held = monitor.held
             self._trigger_monitor = None
             # Nothing would report the release of a press still waiting here.
             self._trigger_events = queue.SimpleQueue()
             self._stop_hold()
         if wanted and self._trigger_monitor is None:
             events = self._trigger_events  # this monitor's own queue
+            # After a reconnect, holding the buttons on is not a new press.
             monitor = TriggerMonitor(client.get_input,
-                                     lambda event, name: events.put((event, name)))
+                                     lambda event, name: events.put((event, name)),
+                                     held=self._trigger_held)
             monitor.set_triggers({name: buttons for name, (buttons, _mode) in self._triggers.items()})
             monitor.start()
             self._trigger_monitor = monitor
@@ -975,7 +984,8 @@ class KbmApp:
                        if client is not None and capability not in client.granted]
             text = tr("已連接 S2P")
             if missing:
-                text += tr("（未允許：{names}）").format(names="、".join(tr(name) for name in missing))
+                separator = "、" if tr.language == "zh" else ", "
+                text += tr("（未允許：{names}）").format(names=separator.join(tr(name) for name in missing))
         elif state == "rejected":
             text = tr("S2P 拒絕連線：{reason}").format(reason=tr(REJECT_REASON.get(detail, detail)))
         else:
@@ -1208,9 +1218,9 @@ class KbmApp:
         try:
             self.stop_all()
         finally:
+            self.connection.stop()  # first: it cancels a request S2P does not answer
             if self._trigger_monitor is not None:
                 self._trigger_monitor.stop()
-            self.connection.stop()
             if self._tick_job is not None:
                 self.root.after_cancel(self._tick_job)
                 self._tick_job = None

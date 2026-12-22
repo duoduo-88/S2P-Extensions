@@ -23,6 +23,7 @@ from .engine import MacroPlayer, MacroRecorder, TriggerMonitor
 from .i18n import NOTICE, Translator
 from .model import (
     BUTTON_ORDER,
+    MAX_FILE_STEM,
     MAX_STEP_MS,
     MAX_STEPS,
     MIN_STEP_MS,
@@ -661,7 +662,7 @@ class MacroApp:
         """The neutral gap between repeats is a step too (none when playing once)."""
         loops = self._int_or(self.loops_var, self.settings.loops)
         gap = self._int_or(self.gap_var, self.settings.loop_gap_ms)
-        return loops != 1 and gap > 0 and self._plays_short(gap)
+        return loops != 1 and 0 < gap < self.short_step_ms  # Speed does not change the gap
 
     def _limits_text(self):
         """Each GAME_INPUT_RATES limit as text ("66 ms at 30 Hz, ...")."""
@@ -841,16 +842,22 @@ class MacroApp:
         dialog.bind("<Escape>", lambda _event: dialog.destroy())
         self._show_dialog(dialog)
         if result:
+            before = self.macro.trigger, self.macro.trigger_mode
             self.macro.trigger, self.macro.trigger_mode = result[0]
-            self._save_macro()
-            self.refresh_macro_list(self.macro.name)
+            if self._save_macro():
+                self.refresh_macro_list(self.macro.name)
+            else:
+                self.macro.trigger, self.macro.trigger_mode = before
 
     def _save_macro(self):
+        """True when saved; otherwise a message says why not."""
         try:
             self.library.save(self.macro)
         except (OSError, MacroFormatError) as exc:
             self._message("showerror", self.tr("無法儲存巨集：{error}").format(
                 error=error_text(exc, self.tr)))
+            return False
+        return True
 
     def _ask_name(self, initial=""):
         tr = self.tr
@@ -887,7 +894,10 @@ class MacroApp:
     def _unique_name(self, base):
         name, number = base, 2
         while self.library.exists(name):
-            name = f"{base} ({number})"
+            # Within the part of the name its file name keeps, or a long name
+            # would lead to the same file with every number.
+            suffix = f" ({number})"
+            name = base[:MAX_FILE_STEM - len(suffix)].rstrip() + suffix
             number += 1
         return name
 
@@ -1195,10 +1205,19 @@ class MacroApp:
             self.refresh_macro_list(self.settings.last_macro)
             return
         name = self._unique_name(time.strftime("Rec %Y-%m-%d %H-%M-%S"))
-        self.macro = Macro(name, steps)
-        self._save_macro()
-        self.refresh_macro_list(name)
-        self._set_status("已錄製「{name}」，共 {count} 步", name=name, count=len(steps))
+        macro = Macro(name, steps)
+        self.macro = macro
+        if self._save_macro():
+            self.refresh_macro_list(name)
+            self._set_status("已錄製「{name}」，共 {count} 步", name=name, count=len(steps))
+        else:
+            # Keep the only copy selected, so it can still be exported.
+            self.refresh_macro_list()
+            self.macro = macro
+            self.refresh_steps()
+            self._show_trigger()
+            self._set_status("錄製內容（{count} 步）尚未存檔，選擇其他巨集前請先按「匯出...」保存。",
+                             count=len(steps))
         if recorder.frames_missed:
             self._add_status(
                 "錄製時未讀到 {missed}/{total} 幀，極短的變化可能沒錄到。",
@@ -1472,9 +1491,9 @@ class MacroApp:
             self.stop_all()  # playback always releases its input first
             self._save_options()
         finally:
+            self.connection.stop()  # first: it cancels a request S2P does not answer
             if self._trigger_monitor is not None:
                 self._trigger_monitor.stop()
-            self.connection.stop()
             if self._tick_job is not None:
                 self.root.after_cancel(self._tick_job)
                 self._tick_job = None

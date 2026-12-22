@@ -8,12 +8,16 @@ import threading
 import time
 from contextlib import contextmanager
 
+from s2p_ext import STOP_WAIT_SECONDS
 from s2p_ext.live_steps import LiveSteps
 
 from .model import MAX_STEP_MS, MAX_STEPS, Step, canonical_buttons, events_to_steps
 
 HEARTBEAT_SECONDS = 0.25   # S2P clears silent input after 1 s
 POLL_SECONDS = 0.004        # ~250 Hz, at or above S2P's input report rate
+# When playback falls further behind than this (the PC slept, S2P stalled), it
+# goes on from now instead of rushing through everything it missed.
+MAX_LAG_SECONDS = 0.1
 DEFAULT_LOOP_GAP_MS = 50    # neutral gap so repeated presses are separate presses
 DEFAULT_STICK_DEADZONE = 1200
 # Reports skipped while reading on time only mean the controller reports
@@ -122,7 +126,7 @@ class MacroRecorder:
     def stop(self):
         self._stop.set()
         if self._thread is not None:
-            self._thread.join(2.0)
+            self._thread.join(STOP_WAIT_SECONDS)
         if self._end_time is None:
             self._end_time = self._clock()
         return events_to_steps(self._events, self._end_time)
@@ -135,7 +139,8 @@ class MacroRecorder:
             while not self._stop.is_set():
                 try:
                     reply = self._get_input()
-                except Exception as exc:  # S2P closed, permission lost, ...
+                    state = state_from_input(reply, self._record_sticks, self._deadzone)
+                except Exception as exc:  # S2P closed, permission lost, unknown button, ...
                     self.error = exc
                     break
                 now = self._clock()
@@ -146,7 +151,6 @@ class MacroRecorder:
                     if self._events and stalled and last_frame is not None and frame > last_frame:
                         self.frames_missed += frame - last_frame - 1
                     last_frame = frame  # a lower number: S2P restarted, no gap
-                    state = state_from_input(reply, self._record_sticks, self._deadzone)
                     if last_state is None or not state.same_input(last_state):
                         if self._events or not state.is_neutral:
                             if len(self._events) >= MAX_STEPS:
@@ -203,10 +207,19 @@ class MacroPlayer:
     def stop(self, wait=True):
         self._stop.set()
         if wait and self._thread is not None and self._thread is not threading.current_thread():
-            self._thread.join(2.0)
+            self._thread.join(STOP_WAIT_SECONDS)
+
+    def _advance(self, deadline, seconds):
+        """The end of the next ``seconds``, on schedule unless far behind."""
+        now = self._clock()
+        if now - deadline > MAX_LAG_SECONDS:
+            deadline = now
+        return deadline + seconds
 
     def _hold(self, step, sticks, until):
         """Keep ``step`` applied until ``until``; False when stopped."""
+        if self._stop.is_set():
+            return False  # also when every step is late and nothing below waits
         self._send(step, sticks)
         next_beat = self._clock() + HEARTBEAT_SECONDS
         while True:
@@ -232,13 +245,13 @@ class MacroPlayer:
                         if on_progress is not None:
                             on_progress(loop, index)
                         duration = min(MAX_STEP_MS, step.duration_ms) / 1000.0 / speed
-                        deadline += duration
+                        deadline = self._advance(deadline, duration)
                         if not self._hold(step, sticks, deadline):
                             return
                     completed = loop
                     more = loops <= 0 or loop < loops
                     if more and gap is not None:
-                        deadline += gap.duration_ms / 1000.0
+                        deadline = self._advance(deadline, gap.duration_ms / 1000.0)
                         if not self._hold(gap, sticks, deadline):
                             return
         except Exception as exc:  # S2P went away mid-playback
@@ -301,7 +314,7 @@ class TriggerMonitor:
     def stop(self):
         self._stop.set()
         if self._thread is not None and self._thread is not threading.current_thread():
-            self._thread.join(1.0)
+            self._thread.join(STOP_WAIT_SECONDS)
 
     def process(self, reply):
         """Handle one ``get_input`` reply; return its ``[(event, name), ...]``."""
@@ -330,6 +343,8 @@ class TriggerMonitor:
             except Exception as exc:  # S2P went away; the app restarts us
                 self.error = exc
                 return
+            if self._stop.is_set():
+                return  # answered after stop(): another monitor may have taken over
             for event, name in self.process(reply):
                 self._on_trigger(event, name)
             self._stop.wait(self._poll)

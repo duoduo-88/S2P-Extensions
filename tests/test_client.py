@@ -1,11 +1,14 @@
 import os
 import sys
 import threading
+import time
 import unittest
+from unittest.mock import patch
 
 import _paths  # noqa: F401
 
 from s2p_ext import AutoConnection, ExtensionClient, ProcessExitWatcher, S2PError
+from s2p_ext import client as client_module
 
 
 class HostWatcherTests(unittest.TestCase):
@@ -62,16 +65,77 @@ class SessionTests(unittest.TestCase):
                 pass
 
             def read(self, size):
-                return b"not json\n"
+                return self.reply
 
             def close(self):
                 pass
 
+        for reply in (b"not json\n", b"[]\n", b"\n"):
+            with self.subTest(reply=reply):
+                client = ExtensionClient("test")
+                client._pipe = Pipe()
+                client._pipe.reply = reply
+                with self.assertRaises(ConnectionError):
+                    client.get_input()
+                self.assertFalse(client.connected)
+
+    @unittest.skipUnless(sys.platform == "win32", "Windows pipes")
+    def test_stopping_does_not_wait_for_an_unanswered_handshake(self):
+        read_end, write_end = os.pipe()  # nothing is ever written to it
+        self.addCleanup(os.close, write_end)
+        greeted = threading.Event()
+
+        class Pipe:
+            def __init__(self):
+                self.file = os.fdopen(read_end, "rb", buffering=0)
+                self.fileno, self.read, self.close = self.file.fileno, self.file.read, self.file.close
+
+            def write(self, data):
+                greeted.set()
+
+        connection = AutoConnection(lambda: ExtensionClient("test"))
+        with patch.object(client_module, "open", lambda *_args, **_kw: Pipe(), create=True):
+            connection.start()
+            self.assertTrue(greeted.wait(2))
+            time.sleep(0.1)
+            started = time.monotonic()
+            connection.stop()
+        self.assertLess(time.monotonic() - started, 0.9)
+        self.assertFalse(connection._thread.is_alive())
+        self.assertIsNone(connection.client)
+
+    @unittest.skipUnless(sys.platform == "win32", "Windows pipes")
+    def test_closing_does_not_wait_for_a_silent_s2p(self):
+        read_end, write_end = os.pipe()  # nothing is ever written to it
+        self.addCleanup(os.close, write_end)
+
+        class Pipe:
+            def __init__(self):
+                self.file = os.fdopen(read_end, "rb", buffering=0)
+                self.fileno, self.read, self.close = self.file.fileno, self.file.read, self.file.close
+
+            def write(self, data):
+                pass
+
         client = ExtensionClient("test")
         client._pipe = Pipe()
-        with self.assertRaises(ConnectionError):
-            client.get_input()
-        self.assertFalse(client.connected)
+        errors = []
+
+        def request():
+            try:
+                client.ping()
+            except OSError as exc:
+                errors.append(exc)
+
+        thread = threading.Thread(target=request, daemon=True)
+        thread.start()
+        time.sleep(0.1)
+        started = time.monotonic()
+        client.close()
+        self.assertLess(time.monotonic() - started, 0.9)
+        thread.join(2)
+        self.assertFalse(thread.is_alive())
+        self.assertEqual(len(errors), 1)
 
     def test_closing_while_another_thread_drops_the_pipe_is_silent(self):
         class Pipe:
@@ -151,6 +215,9 @@ class RejectionRetryTests(unittest.TestCase):
             def connect(self):
                 attempts.append(code)
                 raise S2PError(code)
+
+            def close(self):
+                pass
 
         connection = AutoConnection(Refused, retry_seconds=0.01, rejected_retry_seconds=0.25)
         connection.PERMISSION_FAST_SECONDS = 0.1

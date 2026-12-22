@@ -26,6 +26,7 @@ FORMAT_VERSION = 1
 MIN_STEP_MS = 1
 MAX_STEP_MS = 600_000
 MAX_STEPS = 100_000
+MAX_FILE_STEM = 80  # characters of a macro's name used for its file name
 MAX_KEYS = 16  # S2P's limit per tool
 # "press": the trigger plays the macro once and stops it when pressed again.
 # "hold": the macro repeats while the trigger is held and stops on release.
@@ -184,7 +185,7 @@ _UNSAFE = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 
 def safe_file_stem(name):
     stem = _UNSAFE.sub("_", str(name)).strip(" .")
-    return stem[:80] or "macro"
+    return stem[:MAX_FILE_STEM] or "macro"
 
 
 class MacroLibrary:

@@ -12,6 +12,9 @@ PROTOCOL_VERSION = 1
 DEFAULT_PIPE = r"\\.\pipe\S2P-XInput-Lite.Extensions"
 # S2P clears a tool's held input after 1000 ms of silence; resend well inside it.
 HEARTBEAT_SECONDS = 0.25
+# How long stopping waits for a background thread.  It ends within milliseconds
+# unless S2P does not answer, and the window must not freeze until it does.
+STOP_WAIT_SECONDS = 0.3
 BUTTON_NAMES = (
     "A", "B", "X", "Y", "LB", "RB", "BACK", "START", "GUIDE",
     "L_STK", "R_STK", "UP", "DOWN", "LEFT", "RIGHT",
@@ -81,13 +84,46 @@ class ExtensionClient:
         return reply
 
     def close(self):
-        if self._pipe is None:
+        pipe, self._pipe = self._pipe, None  # no new request starts on it
+        if pipe is None:
             return
+        if not self._lock_for_close(pipe):
+            return  # still stuck in Windows: the pipe closes with that request
         try:
-            self._send({"type": "bye"})
-        except OSError:
+            pipe.write(b'{"type":"bye"}\n')
+        except (OSError, ValueError):
             pass
-        self._drop()
+        finally:
+            try:
+                pipe.close()
+            except OSError:
+                pass
+            self._lock.release()
+
+    def _lock_for_close(self, pipe):
+        """Take the lock.  A request S2P does not answer holds it for as long
+        as S2P stays silent, and close() runs on the window thread, so such a
+        request is cancelled."""
+        for _attempt in range(10):
+            if self._lock.acquire(timeout=0.1):
+                return True
+            self._cancel_io(pipe)
+        return False
+
+    @staticmethod
+    def _cancel_io(pipe):
+        if sys.platform != "win32":
+            return
+        import ctypes
+        import msvcrt
+
+        try:
+            handle = msvcrt.get_osfhandle(pipe.fileno())
+        except (OSError, ValueError):
+            return  # closed meanwhile
+        kernel32 = ctypes.WinDLL("kernel32")
+        kernel32.CancelIoEx.argtypes = (ctypes.c_void_p, ctypes.c_void_p)
+        kernel32.CancelIoEx(handle, None)  # its read() then raises OSError
 
     def _drop(self):
         pipe, self._pipe = self._pipe, None
@@ -119,8 +155,10 @@ class ExtensionClient:
         raw = pipe.read(4096)
         if not raw:
             raise ConnectionError("S2P closed the connection")
-        line = raw.decode("utf-8").splitlines()[0]
-        return json.loads(line)
+        reply = json.loads(raw.decode("utf-8").partition("\n")[0])
+        if not isinstance(reply, dict):
+            raise ValueError("the reply is not an object")
+        return reply
 
     def _exchange(self, message):
         """Send a request and read its reply as one atomic step."""
@@ -285,6 +323,7 @@ class AutoConnection:
         self._wake = threading.Event()
         self._thread = None
         self.client = None
+        self._candidate = None  # a client still connecting
         self._client_lock = threading.Lock()
         self._session = 0  # a connect begun before this changed is outdated
         self.state = "connecting"
@@ -306,6 +345,9 @@ class AutoConnection:
     def stop(self):
         self._stop.set()
         self.reconnect()  # _run ends instead of connecting again
+        candidate = self._candidate
+        if candidate is not None:
+            candidate.close()  # S2P may not be answering its handshake
         with self._host_lock:
             watcher, self._host_watcher = self._host_watcher, None
         if watcher is not None:
@@ -352,7 +394,7 @@ class AutoConnection:
                 self.client = None
                 self._report("connecting")
             session = self._session
-            candidate = self._factory()
+            candidate = self._candidate = self._factory()
             delay = self._retry
             try:
                 candidate.connect()

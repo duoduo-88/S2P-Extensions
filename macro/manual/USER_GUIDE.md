@@ -99,7 +99,7 @@ tool is connected, and **Waiting for S2P-XInput-Lite…** while it is not.
    |---|---|
    | **Repeat** | How many times to play the macro; 0 repeats until stopped. |
    | **Speed** | 0.25x to 2x. |
-   | **Loop gap ms** | How long all input is released between repeats (default 50), so a repeated button counts as a new press in the game. |
+   | **Loop gap ms** | How long all input is released between repeats (default 50, not changed by **Speed**), so a repeated button counts as a new press in the game. |
 
 3. Select **Play**. **Now** shows the pass and step being played.
 4. Select **Stop**, or press **Esc** while the tool's window is active, to stop
