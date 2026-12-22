@@ -84,7 +84,7 @@ count how often the game reacts. About 6 reactions means 30 Hz, about 12 means
 | Mode | Behaviour |
 |---|---|
 | **Press** | Plays the macro once. Pressing the buttons again while it plays stops it. |
-| **Hold to repeat** | Repeats while the buttons are held, pausing **Repeat gap ms** (all keys up) after each play, and stops as soon as they are let go. |
+| **Hold to repeat** | Repeats while the buttons are held, pausing **Repeat gap ms** (all keys up) after each play, and stops as soon as they are let go. After the connection to S2P was interrupted, let go and press them again. |
 
 Triggers use the controller's own buttons, before S2P's mapping (`A B X Y L R
 ZL ZR MINUS PLUS L_STK R_STK HOME CAPT C UP DOWN LEFT RIGHT GL GR`). Map a
