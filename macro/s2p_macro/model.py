@@ -20,6 +20,7 @@ BUTTON_ORDER = (
 MIN_STEP_MS = 1
 MAX_STEP_MS = 600_000
 MAX_STEPS = 100_000
+MAX_FILE_STEM = 80  # characters of a macro's name used for its file name
 NEUTRAL_STICK = (0, 0)
 # "press": the trigger plays the macro once (Repeat times) and stops it when
 # pressed again.  "hold": the macro repeats while the trigger is held and
@@ -220,7 +221,7 @@ _UNSAFE = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 
 def safe_file_stem(name):
     stem = _UNSAFE.sub("_", str(name)).strip(" .")
-    return stem[:80] or "macro"
+    return stem[:MAX_FILE_STEM] or "macro"
 
 
 class MacroLibrary:

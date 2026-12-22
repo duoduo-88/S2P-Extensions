@@ -75,6 +75,30 @@ class PlayerTests(unittest.TestCase):
         self.assertEqual(self.s2p.releases, 1)
         self.assertEqual(finished, [(1, None)])
 
+    def test_playback_goes_on_from_now_after_falling_far_behind(self):
+        s2p, jump = FakeS2P(), [0.0]
+        player = MacroPlayer(s2p.send, s2p.release, clock=lambda: time.perf_counter() + jump[0])
+        player.play([Step(20, ("A",)), Step(20)], loops=0)
+        time.sleep(0.1)
+        before = len(s2p.sent)
+        jump[0] = 3600.0  # the PC slept for an hour
+        time.sleep(0.2)
+        self.assertLess(len(s2p.sent) - before, 20)  # used to send thousands
+        player.stop()
+        self.assertFalse(player.running)
+
+    def test_stop_works_while_every_step_is_late(self):
+        s2p = FakeS2P()
+
+        def slow(step, sticks):
+            time.sleep(0.003)
+
+        player = MacroPlayer(slow, s2p.release)
+        player.play([Step(1, ("A",)), Step(1)], loops=0, loop_gap_ms=0)
+        time.sleep(0.05)
+        player.stop()
+        self.assertFalse(player.running)
+
     def test_long_holds_send_heartbeats(self):
         self.player.play([Step(700, ("A",))])
         self.assertTrue(wait_done(self.player))
@@ -202,6 +226,14 @@ class RecorderTests(unittest.TestCase):
         recorder._run()
         self.assertEqual(recorder.frames_missed, 0)
         self.assertEqual(recorder.frames_seen, len(script))
+
+    def test_an_unknown_button_ends_recording_with_an_error(self):
+        replies = iter([{"frame": 1, "buttons": ["A"]}, {"frame": 2, "buttons": ["NEW"]}])
+        recorder = MacroRecorder(lambda: next(replies), poll_seconds=0.001)
+        recorder.start()
+        recorder._thread.join(2)
+        self.assertIn("NEW", str(recorder.error))
+        self.assertEqual([step.buttons for step in recorder.stop()], [("A",)])
 
     def test_connection_error_stops_recording(self):
         def get_input():

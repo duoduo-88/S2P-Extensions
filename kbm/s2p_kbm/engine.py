@@ -15,6 +15,9 @@ from .keys import KEY_ORDER, MOUSE_ORDER, VK_TO_KEY
 from .model import MAX_KEYS, MAX_STEP_MS, MAX_STEPS, Step, events_to_steps
 
 HEARTBEAT_SECONDS = 0.25   # S2P releases a silent tool's keys after 1 s
+# When playback falls further behind than this (the PC slept, S2P stalled), it
+# goes on from now instead of rushing through everything it missed.
+MAX_LAG_SECONDS = 0.1
 DEFAULT_LOOP_GAP_MS = 50   # keys come up between repeats, so each is a new press
 TRIGGER_POLL_SECONDS = 0.01
 
@@ -78,8 +81,17 @@ class MacroPlayer:
         if wait and self._thread is not None and self._thread is not threading.current_thread():
             self._thread.join(2.0)
 
+    def _advance(self, deadline, seconds):
+        """The end of the next ``seconds``, on schedule unless far behind."""
+        now = self._clock()
+        if now - deadline > MAX_LAG_SECONDS:
+            deadline = now
+        return deadline + seconds
+
     def _hold(self, step, until):
         """Keep ``step`` held until ``until``; False when stopped."""
+        if self._stop.is_set():
+            return False  # also when every step is late and nothing below waits
         self._send(step.keys, step.mouse)
         next_beat = self._clock() + HEARTBEAT_SECONDS
         while True:
@@ -101,12 +113,13 @@ class MacroPlayer:
                 while loops <= 0 or loop < loops:
                     loop += 1
                     for step in steps:
-                        deadline += min(MAX_STEP_MS, step.duration_ms) / 1000.0
+                        deadline = self._advance(
+                            deadline, min(MAX_STEP_MS, step.duration_ms) / 1000.0)
                         if not self._hold(step, deadline):
                             return
                     completed = loop
                     if (loops <= 0 or loop < loops) and loop_gap_ms:
-                        deadline += loop_gap_ms / 1000.0
+                        deadline = self._advance(deadline, loop_gap_ms / 1000.0)
                         if not self._hold(Step(1), deadline):
                             return
         except Exception as exc:  # S2P went away mid-playback
@@ -126,9 +139,13 @@ class TriggerMonitor:
     ``on_trigger(event, name)`` is called with ``"press"`` on the rising edge
     of a combination and ``"release"`` when a held combination is let go.
     When several combinations match, the largest one wins.
+
+    ``held`` continues from an earlier monitor's ``held``: after a reconnect,
+    buttons held all along are no new press.
     """
 
-    def __init__(self, get_input, on_trigger, poll_seconds=TRIGGER_POLL_SECONDS):
+    def __init__(self, get_input, on_trigger, poll_seconds=TRIGGER_POLL_SECONDS,
+                 held=frozenset()):
         self._get_input = get_input
         self._on_trigger = on_trigger
         self._poll = poll_seconds
@@ -137,12 +154,17 @@ class TriggerMonitor:
         self._thread = None
         self.error = None
         self.source = get_input
-        self._held_before = frozenset()
+        self._held_before = frozenset(held)
         self._last_frame = None
 
     @property
     def running(self):
         return self._thread is not None and self._thread.is_alive()
+
+    @property
+    def held(self):
+        """The buttons held in the last frame."""
+        return self._held_before
 
     def set_triggers(self, triggers):
         self._triggers = {name: frozenset(buttons) for name, buttons in triggers.items() if buttons}

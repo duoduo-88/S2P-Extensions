@@ -200,6 +200,12 @@ class MacroAppTests(unittest.TestCase):
         self.assertEqual(str(self.app.gap_label.cget("foreground")), app_module.SHORT_STEP_COLOR)
         self.app.gap_var.set("50")
         self.assertEqual(self.app.short_label.cget("text"), "")
+        self.app.settings.speed = 2.0  # Speed does not change the gap
+        self.app._update_short_note()
+        self.assertEqual(self.app.short_label.cget("text"), "")
+        self.app.settings.speed = 0.5
+        self.app.gap_var.set("20")
+        self.assertEqual(self.app.short_label.cget("text"), "Loop gap: under 33 ms as played")
         self.app.gap_var.set("0")  # no gap at all is the user's choice
         self.assertEqual(self.app.short_label.cget("text"), "")
 
@@ -739,6 +745,30 @@ class MacroAppTests(unittest.TestCase):
             self.pump(0.05)  # the message is shown from its own event
         warning.assert_called_once()
         self.assertIsNone(self.app.recorder)
+
+    def test_a_recording_that_could_not_be_saved_stays_for_export(self):
+        class Recorder:
+            error, frames_missed, limit_reached = None, 0, False
+
+            def stop(self):
+                return [Step(10, ("A",)), Step(20, ("B",))]
+
+        self.app.recorder = Recorder()
+        with patch.object(self.app.library, "save", side_effect=OSError("disk full")), \
+                patch.object(self.app, "_message") as message:
+            self.app._finish_recording()
+        self.assertIn("disk full", message.call_args.args[1])
+        self.assertIn("not saved", self.app.status_text)
+        self.assertEqual(len(self.app.macro.steps), 2)
+        self.assertEqual(len(self.app.step_tree.get_children()), 2)
+        self.assertEqual(self.app.macro_list.get(0, "end"), ("Buttons", "Stick"))
+
+    def test_a_long_name_still_gets_a_free_one(self):
+        for length in (78, 80, 90):
+            base = "x" * length
+            for _ in range(12):
+                self.app.library.save(Macro(self.app._unique_name(base), [Step(10)]))
+        self.assertEqual(len(self.app.library.names()), 2 + 3 * 12)
 
 
 if __name__ == "__main__":

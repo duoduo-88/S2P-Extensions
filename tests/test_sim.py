@@ -218,6 +218,22 @@ class SyncTests(unittest.TestCase):
         sync._store(status=dict(client.state))
         sync.stop()  # S2P reverts by itself; a failure here is ignored
 
+    def test_stop_does_not_wait_for_a_silent_s2p(self):
+        client = FakeClient()
+        sync = HardwareSync(lambda: client)
+        sync.step()
+
+        class Stuck:  # the sync thread, still waiting for S2P's answer
+            def join(self, timeout):
+                pass
+
+            def is_alive(self):
+                return True
+
+        sync._thread = Stuck()
+        sync.stop()
+        self.assertNotIn(("set", False), client.calls)
+
 
 class TextTests(unittest.TestCase):
     def test_output_lines_explain_the_next_step(self):

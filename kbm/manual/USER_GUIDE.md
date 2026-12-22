@@ -70,8 +70,8 @@ only warns; playback is unchanged.
 | 60 Hz (default) | under 33 ms |
 | 144 Hz or more | under 16 ms |
 
-If you are not sure, keep 60 Hz, or test the game: make a macro of a 10 ms key
-press followed by at least 100 ms with nothing pressed, repeated 20 times, and
+If you are not sure, keep 60 Hz, or test the game: make a macro of 40 steps,
+a 10 ms key press and then at least 100 ms with nothing pressed, 20 times in a row, and
 count how often the game reacts. About 6 reactions means 30 Hz, about 12 means
 60 Hz; if all 20 react, choose 144 Hz or more.
 

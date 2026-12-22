@@ -81,13 +81,46 @@ class ExtensionClient:
         return reply
 
     def close(self):
-        if self._pipe is None:
+        pipe, self._pipe = self._pipe, None  # no new request starts on it
+        if pipe is None:
             return
+        if not self._lock_for_close(pipe):
+            return  # still stuck in Windows: the pipe closes with that request
         try:
-            self._send({"type": "bye"})
-        except OSError:
+            pipe.write(b'{"type":"bye"}\n')
+        except (OSError, ValueError):
             pass
-        self._drop()
+        finally:
+            try:
+                pipe.close()
+            except OSError:
+                pass
+            self._lock.release()
+
+    def _lock_for_close(self, pipe):
+        """Take the lock.  A request S2P does not answer holds it for as long
+        as S2P stays silent, and close() runs on the window thread, so such a
+        request is cancelled."""
+        for _attempt in range(10):
+            if self._lock.acquire(timeout=0.1):
+                return True
+            self._cancel_io(pipe)
+        return False
+
+    @staticmethod
+    def _cancel_io(pipe):
+        if sys.platform != "win32":
+            return
+        import ctypes
+        import msvcrt
+
+        try:
+            handle = msvcrt.get_osfhandle(pipe.fileno())
+        except (OSError, ValueError):
+            return  # closed meanwhile
+        kernel32 = ctypes.WinDLL("kernel32")
+        kernel32.CancelIoEx.argtypes = (ctypes.c_void_p, ctypes.c_void_p)
+        kernel32.CancelIoEx(handle, None)  # its read() then raises OSError
 
     def _drop(self):
         pipe, self._pipe = self._pipe, None
@@ -119,8 +152,10 @@ class ExtensionClient:
         raw = pipe.read(4096)
         if not raw:
             raise ConnectionError("S2P closed the connection")
-        line = raw.decode("utf-8").splitlines()[0]
-        return json.loads(line)
+        reply = json.loads(raw.decode("utf-8").partition("\n")[0])
+        if not isinstance(reply, dict):
+            raise ValueError("the reply is not an object")
+        return reply
 
     def _exchange(self, message):
         """Send a request and read its reply as one atomic step."""

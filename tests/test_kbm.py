@@ -210,6 +210,19 @@ class PlayerTests(unittest.TestCase):
         self.assertEqual(sent.count((("CTRL", "C"), ())), 2)
         self.assertEqual(released, [1])
 
+    def test_playback_goes_on_from_now_after_falling_far_behind(self):
+        sent, jump = [], [0.0]
+        player = MacroPlayer(lambda keys, mouse: sent.append(keys), lambda: None,
+                             clock=lambda: time.perf_counter() + jump[0])
+        player.play([Step(20, ("A",)), Step(20)], loops=0)
+        time.sleep(0.1)
+        before = len(sent)
+        jump[0] = 3600.0  # the PC slept for an hour
+        time.sleep(0.2)
+        self.assertLess(len(sent) - before, 20)  # used to send thousands
+        player.stop()
+        self.assertFalse(player.running)
+
     def test_hold_mode_repeats_until_stopped(self):
         sent = []
         player = MacroPlayer(lambda keys, mouse: sent.append(keys), lambda: None)
@@ -640,6 +653,41 @@ class AppTests(unittest.TestCase):
         app.root.update()
         self.assertEqual((app.root.winfo_width(), app.root.winfo_height()), size)
         self.assertIn("Connected to S2P", app.connection_label.cget("text"))
+
+    def test_missing_permissions_are_joined_for_the_language(self):
+        self.app.connection.client.granted = set()
+        self.app._render()
+        self.assertIn("送出鍵盤／滑鼠、讀取控制器狀態", self.app.connection_label.cget("text"))
+        self.app.toggle_language()
+        self.app._render()
+        self.assertIn("keyboard/mouse input, reading controller state",
+                      self.app.connection_label.cget("text"))
+
+    def test_a_trigger_held_over_a_reconnect_does_not_play_again(self):
+        frame = [0]
+
+        def held():
+            frame[0] += 1
+            return {"frame": frame[0], "switch_buttons": ["ZR"]}
+
+        played = []
+        with patch.object(self.app, "_play", lambda name, loops=1: played.append(name) or True):
+            for _session in range(3):
+                client = FakeClient()
+                client.get_input = held
+                self.app.connection.client = client
+                for _ in range(3):
+                    self.app._update_trigger_monitor()
+                    time.sleep(0.04)
+                    self.app._handle_triggers()
+        self.assertEqual(played, ["Copy"])
+
+    def test_a_long_name_still_gets_a_free_one(self):
+        for length in (78, 80, 90):
+            base = "x" * length
+            for _ in range(12):
+                self.app.library.save(Macro(self.app._free_name(base), [Step(10)]))
+        self.assertEqual(len(self.app.library.names()), 1 + 3 * 12)
 
 
 if __name__ == "__main__":

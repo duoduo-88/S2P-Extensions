@@ -85,6 +85,8 @@ class HardwareSync:
         self._wake.set()
         if self._thread is not None and self._thread is not threading.current_thread():
             self._thread.join(2.0)
+            if self._thread.is_alive():
+                return  # S2P does not answer; it reverts when this tool disconnects
         client = self._get_client()
         status = self.snapshot().status or {}
         if client is not None and status.get("owned"):

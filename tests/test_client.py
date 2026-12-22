@@ -1,6 +1,7 @@
 import os
 import sys
 import threading
+import time
 import unittest
 
 import _paths  # noqa: F401
@@ -62,16 +63,52 @@ class SessionTests(unittest.TestCase):
                 pass
 
             def read(self, size):
-                return b"not json\n"
+                return self.reply
 
             def close(self):
                 pass
 
+        for reply in (b"not json\n", b"[]\n", b"\n"):
+            with self.subTest(reply=reply):
+                client = ExtensionClient("test")
+                client._pipe = Pipe()
+                client._pipe.reply = reply
+                with self.assertRaises(ConnectionError):
+                    client.get_input()
+                self.assertFalse(client.connected)
+
+    @unittest.skipUnless(sys.platform == "win32", "Windows pipes")
+    def test_closing_does_not_wait_for_a_silent_s2p(self):
+        read_end, write_end = os.pipe()  # nothing is ever written to it
+        self.addCleanup(os.close, write_end)
+
+        class Pipe:
+            def __init__(self):
+                self.file = os.fdopen(read_end, "rb", buffering=0)
+                self.fileno, self.read, self.close = self.file.fileno, self.file.read, self.file.close
+
+            def write(self, data):
+                pass
+
         client = ExtensionClient("test")
         client._pipe = Pipe()
-        with self.assertRaises(ConnectionError):
-            client.get_input()
-        self.assertFalse(client.connected)
+        errors = []
+
+        def request():
+            try:
+                client.ping()
+            except OSError as exc:
+                errors.append(exc)
+
+        thread = threading.Thread(target=request, daemon=True)
+        thread.start()
+        time.sleep(0.1)
+        started = time.monotonic()
+        client.close()
+        self.assertLess(time.monotonic() - started, 0.9)
+        thread.join(2)
+        self.assertFalse(thread.is_alive())
+        self.assertEqual(len(errors), 1)
 
     def test_closing_while_another_thread_drops_the_pipe_is_silent(self):
         class Pipe:
