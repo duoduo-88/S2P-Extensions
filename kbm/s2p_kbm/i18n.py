@@ -61,8 +61,8 @@ EN = {
     "巨集檔案": "Macro files",
     "所有檔案": "All files",
     "（按住重複時，兩次播放之間的停頓）": "(pause between plays while held)",
-    "提示：Esc 可立即停止。使用前請確認遊戲與服務規範，使用後果由使用者自行負責。": (
-        "Tip: Esc stops at once. Check game and service rules before use; you are "
+    "提示：在此視窗按 Esc 可立即停止播放。使用前請確認遊戲與服務規範，使用後果由使用者自行負責。": (
+        "Tip: Esc in this window stops playback at once. Check game and service rules before use; you are "
         "responsible for how you use this tool."
     ),
     "觸發鍵": "Trigger",
@@ -92,6 +92,9 @@ EN = {
     "播放中斷：{error}": "Playback interrupted: {error}",
     "上一個巨集尚未停止。": "the previous macro has not stopped yet.",
     "無法開始錄製：{error}": "Could not start recording: {error}",
+    "錄製內容（{count} 步）尚未存檔，結束工具前請先按「匯出...」保存。": (
+        "The recording (steps: {count}) is not saved. Choose Export... before the tool closes."
+    ),
     "錄製中：直接操作鍵盤與滑鼠，按 Esc 或「停止」結束。": (
         "Recording: use the keyboard and mouse; press Esc or Stop to finish."
     ),
@@ -192,7 +195,8 @@ NOTICE = {
             "使用本工具產生的操作與結果，由使用者自行負責。",
             "部分遊戲或線上服務禁止巨集、自動化或外部輸入，請先確認規範；在不允許的情況下使用，可能導致帳號受限。",
             "本工具不包含任何規避反作弊系統的功能。",
-            "錄製只觀察鍵盤與滑鼠，不攔截任何輸入；按 Esc 或「停止」結束錄製與播放。",
+            "錄製只觀察鍵盤與滑鼠，不攔截任何輸入；按 Esc 或「停止」結束錄製。",
+            "要結束播放，請按「停止」，或在工具視窗按 Esc。",
             "本工具停止、關閉或當機時，S2P 會立即放開它按住的所有按鍵。",
         ),
     },
@@ -215,8 +219,9 @@ NOTICE = {
             "This tool contains no feature to bypass any anti-cheat system.",
             (
                 "Recording only observes the keyboard and mouse and blocks nothing; press Esc "
-                "or Stop to end recording or playback."
+                "or Stop to end the recording."
             ),
+            "To end playback, choose Stop or press Esc in the tool's window.",
             "When this tool stops, closes or crashes, S2P releases every key it holds at once.",
         ),
     },

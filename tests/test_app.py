@@ -761,7 +761,89 @@ class MacroAppTests(unittest.TestCase):
         self.assertIn("not saved", self.app.status_text)
         self.assertEqual(len(self.app.macro.steps), 2)
         self.assertEqual(len(self.app.step_tree.get_children()), 2)
+        name = self.app.macro.name
+        self.assertEqual(self.app.macro_list.get(0, "end"), ("Buttons", "Stick", name))
+
+        self.app.toggle_language()  # rebuilds the window
+        self.assertEqual((self.app.macro.name, len(self.app.macro.steps)), (name, 2))
+        self.assertIn("尚未存檔", self.app.status_text)
+        self.select("Buttons")  # as a controller trigger does
+        self.assertEqual(self.app.macro.name, "Buttons")
+        self.assertNotEqual(self.app._unique_name(name), name)
+        self.select(name)
+        self.assertEqual(len(self.app.macro.steps), 2)
+
+        with patch.object(self.app, "_ask_name", return_value="Kept"):
+            self.app.rename_macro()  # writes the file first
+        self.assertEqual(self.app.macro_list.get(0, "end"), ("Buttons", "Kept", "Stick"))
+        self.assertNotIn("尚未存檔", self.app.status_text)
+        self.assertEqual(len(self.app.library.load("Kept").steps), 2)
+
+    def test_closing_tries_to_save_an_unsaved_recording_again(self):
+        self.app._unsaved["Rec"] = Macro("Rec", [Step(10, ("A",))])
+        library = self.app.library
+        self.app.close()
+        self.assertEqual(library.load("Rec").steps, [Step(10, ("A",))])
+
+    def test_an_unsaved_recording_can_be_deleted(self):
+        self.app._unsaved["Rec"] = Macro("Rec", [Step(10, ("A",))])
+        self.app.refresh_macro_list("Rec")
+        with patch.object(app_module.messagebox, "askyesno", return_value=True):
+            self.app.delete_macro()
         self.assertEqual(self.app.macro_list.get(0, "end"), ("Buttons", "Stick"))
+        self.assertEqual(self.app.status_text, "")
+
+    def test_a_language_switch_keeps_typed_options_and_the_recording_row(self):
+        self.app.loops_var.set("7")
+        self.app.gap_var.set("120")
+        self.app.toggle_language()
+        self.assertEqual((self.app.loops_var.get(), self.app.gap_var.get()), ("7", "120"))
+        self.select("Buttons")
+        self.app.start_recording()
+        self.app.toggle_language()
+        self.assertEqual(self.app.macro_list.get(0, "end"), ("Buttons", "Stick", "● Recording…"))
+        self.assertEqual(self.app.macro_list.curselection(), (2,))
+        self.app.stop_all()
+        self.assertEqual(self.app.macro_list.get(0, "end"), ("Buttons", "Stick"))
+
+    def test_a_macro_waiting_for_a_stick_gives_up_when_s2p_is_gone(self):
+        connection = self.app.connection
+
+        def reconnect():  # S2P closed at this moment
+            connection.client = None
+            connection.on_change("connecting", "")
+
+        for state in ("connecting", "rejected"):
+            with self.subTest(state=state), \
+                    patch.object(app_module, "STICK_CLAIM_TIMEOUT", 0.15), \
+                    patch.object(connection, "reconnect", reconnect):
+                connection.client = FakeClient()
+                self.select("Stick")
+                self.app.start_playback()
+                connection.on_change(state, "")
+                self.pump(0.6)
+                self.assertIsNone(self.app._pending_play)
+                self.assertIn("Not connected", self.app.status_text)
+                connection.client = client = FakeClient(sticks=("left",))
+                connection.on_change("connected", "")
+                self.pump(0.2)
+                self.assertEqual(client.states, [])  # nobody pressed Play
+
+    def test_a_refused_stick_claim_still_plays_without_the_stick(self):
+        connection = self.app.connection
+        reconnect = connection.reconnect
+
+        def refuse():
+            connection.reconnect = reconnect
+            connection.client = None
+            connection.on_change("rejected", "stick_in_use")
+
+        connection.reconnect = refuse
+        self.select("Stick")
+        self.app.start_playback()
+        self.pump(0.4)
+        self.assertIsNone(self.app._pending_play)
+        self.assertIn((("B",), None), connection.client.states)
 
     def test_a_long_name_still_gets_a_free_one(self):
         for length in (78, 80, 90):

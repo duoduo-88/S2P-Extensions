@@ -3,6 +3,8 @@
 import gc
 import re
 import tempfile
+import threading
+import time
 import tkinter as tk
 import unittest
 from unittest.mock import patch
@@ -219,20 +221,30 @@ class SyncTests(unittest.TestCase):
         sync.stop()  # S2P reverts by itself; a failure here is ignored
 
     def test_stop_does_not_wait_for_a_silent_s2p(self):
+        answer = threading.Event()
+        self.addCleanup(answer.set)
+        for silent in ("get_hardware_output", "set_hardware_output"):
+            with self.subTest(silent=silent):
+                client = FakeClient()
+                sync = HardwareSync(lambda client=client: client, interval=0.02)
+                sync.step()  # the output is ours
+                setattr(client, silent, lambda *_args: answer.wait(10) and {})
+                sync.start()
+                time.sleep(0.1)
+                started = time.monotonic()
+                sync.stop()
+                self.assertLess(time.monotonic() - started, 2)
+                self.assertNotIn(("set", False), client.calls)
+
+    def test_the_running_thread_hands_the_output_back(self):
         client = FakeClient()
         sync = HardwareSync(lambda: client)
-        sync.step()
-
-        class Stuck:  # the sync thread, still waiting for S2P's answer
-            def join(self, timeout):
-                pass
-
-            def is_alive(self):
-                return True
-
-        sync._thread = Stuck()
+        sync.start()
+        deadline = time.monotonic() + 2
+        while not (sync.snapshot().status or {}).get("owned") and time.monotonic() < deadline:
+            time.sleep(0.01)
         sync.stop()
-        self.assertNotIn(("set", False), client.calls)
+        self.assertEqual(client.calls[-1], ("set", False))
 
 
 class TextTests(unittest.TestCase):
@@ -406,6 +418,13 @@ class AppTests(unittest.TestCase):
         app._tick()
         self.assertEqual(client.calls[-1], ("set", False))
         self.assertTrue(app.connection.stopped)
+
+    def test_timer_survives_an_unexpected_error(self):
+        app = self.app
+        with patch.object(app, "_render", side_effect=RuntimeError("boom")):
+            with self.assertRaises(RuntimeError):
+                app._tick()
+        self.assertIsNotNone(app._tick_job)  # still answers S2P's Open and quit
 
     def test_close_button_quits_when_s2p_could_not_show_it_again(self):
         app = self.app

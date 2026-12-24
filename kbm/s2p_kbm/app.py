@@ -54,6 +54,7 @@ REJECT_REASON = {
     "already_connected": "此工具已有另一份在執行",
     "unsupported_protocol": "協定版本不相容",
 }
+UNSAVED = "錄製內容（{count} 步）尚未存檔，結束工具前請先按「匯出...」保存。"
 MOUSE_LABEL = {"LEFT": "左鍵", "RIGHT": "右鍵", "MIDDLE": "中鍵"}
 # Steps shorter than the selected game input rate's GAME_INPUT_RATES value may
 # be missed by some games; they are shown in this color (as in S2P-Joystick-Macro).
@@ -111,6 +112,7 @@ class KbmApp:
         self.library = MacroLibrary(self.data_dir / "kbm_macros")
         self.tr = Translator(self.settings.language)
         self.macro = None
+        self._unsaved = {}  # name -> macro whose recording could not be saved
         self.recorder = None
         self._recorder_factory = recorder_factory
         self.player = MacroPlayer(self._send, self._release)
@@ -318,7 +320,8 @@ class KbmApp:
                           command=self._gap_changed)
         gap.pack(side="left", padx=(6, 0))
         gap.bind("<FocusOut>", lambda _event: self._gap_changed())
-        # Typing a value updates the short-step note at once; it is saved later.
+        # Typing a value updates the short-step note at once; it is saved when
+        # it is used or the field loses the focus.
         self.gap_var.trace_add("write", lambda *_args: self._update_short_note())
         ttk.Label(row, text=tr("（按住重複時，兩次播放之間的停頓）"), foreground="#666666").pack(
             side="left", padx=(4, 0))
@@ -354,12 +357,12 @@ class KbmApp:
         self.status_label.grid(row=1, column=1, columnspan=2, sticky="new", padx=(8, 0), pady=(4, 0))
         self.tip_label = ttk.Label(
             status, foreground="#666666", wraplength=self._px(480), justify="left",
-            text=tr("提示：Esc 可立即停止。使用前請確認遊戲與服務規範，使用後果由使用者自行負責。"),
+            text=tr("提示：在此視窗按 Esc 可立即停止播放。使用前請確認遊戲與服務規範，使用後果由使用者自行負責。"),
         )
         self.tip_label.grid(row=2, column=0, columnspan=3, sticky="w", pady=(4, 0))
         status.bind("<Configure>", lambda _event: self.root.after_idle(self._wrap_status))
 
-        self.refresh_macro_list(self.settings.last_macro)
+        self.refresh_macro_list(self.macro.name if self.macro else self.settings.last_macro)
 
     def _wrap_status(self):
         """Wrap the status texts at the width they have in this window."""
@@ -376,6 +379,7 @@ class KbmApp:
 
     def refresh_macro_list(self, select=None):
         names = self.library.names()
+        names += [name for name in self._unsaved if name not in names]
         self.macro_list.delete(0, "end")
         for name in names:
             self.macro_list.insert("end", name)
@@ -399,14 +403,19 @@ class KbmApp:
         if selection:
             name = self.macro_list.get(selection[0])
             try:
-                self.macro = self.library.load(name)
+                self.macro = self._load(name)
             except (OSError, MacroFormatError) as exc:
                 self._message(self.tr("無法讀取巨集：{error}").format(error=error_text(exc, self.tr)))
             else:
                 self.settings.last_macro = name
                 self._persist_settings()
+                if name in self._unsaved and not self.player.running:
+                    self._set_status(UNSAVED, count=len(self.macro.steps))
         self.refresh_steps()
         self._show_trigger()
+
+    def _load(self, name):
+        return self._unsaved.get(name) or self.library.load(name)
 
     def _show_trigger(self):
         trigger = self.macro.trigger if self.macro else ()
@@ -465,6 +474,7 @@ class KbmApp:
             count=len(steps), seconds=total / 1000))
 
     def _save_macro(self):
+        """True when saved; otherwise a message says why not."""
         try:
             self.library.save(self.macro)
         except (OSError, MacroFormatError) as exc:
@@ -472,7 +482,10 @@ class KbmApp:
             # waiting for the dialog there would stop the timer.
             text = self.tr("無法儲存巨集：{error}").format(error=error_text(exc, self.tr))
             self.root.after(0, lambda: self._message(text))
+            return False
+        self._forget_unsaved(self.macro.name)
         self._set_triggers(self.library.trigger_settings())
+        return True
 
     def _ask_name(self, title, initial=""):
         dialog = self._new_dialog(title)
@@ -495,9 +508,17 @@ class KbmApp:
         self._show_dialog(dialog, entry)
         return result[0] if result else None
 
+    def _forget_unsaved(self, name):
+        if self._unsaved.pop(name, None) is not None and self._status[0].startswith(UNSAVED):
+            self._set_status("就緒")
+
+    def _name_taken(self, name):
+        return self.library.exists(name) or any(
+            self.library.same_file(name, other) for other in self._unsaved)
+
     def _unique(self, name, current=None):
         same = current and self.library.same_file(name, current)  # for example only a -> A
-        if not same and self.library.exists(name):
+        if not same and self._name_taken(name):
             self._message(self.tr("已有同名巨集。"))
             return False
         return True
@@ -517,17 +538,24 @@ class KbmApp:
         old = self.macro.name
         name = self._ask_name(self.tr("重新命名"), old)
         if name and name != old and self._unique(name, old):
+            if old in self._unsaved and not self._save_macro():
+                return  # the file still holds the steps before the recording
             try:
                 self.library.rename(old, name)
             except (OSError, MacroFormatError) as exc:
                 self._message(self.tr("無法重新命名巨集：{error}").format(
                     error=error_text(exc, self.tr)))
                 return
-            self.refresh_macro_list(name)
+            self.refresh_macro_list(name)  # stops it when a held trigger plays it
+            if self.player.name == old:
+                # Playing it: its trigger must still stop it under the new name.
+                self.player.name = name
+                if self._status[0] == "播放中：{name}":
+                    self._set_status("播放中：{name}", name=name)
 
     def _free_name(self, base):
         name, number = base, 2
-        while self.library.exists(name):
+        while self._name_taken(name):
             # Within the part of the name its file name keeps, or a long name
             # would lead to the same file with every number.
             suffix = f" ({number})"
@@ -584,6 +612,7 @@ class KbmApp:
             except OSError as exc:
                 self._message(self.tr("無法刪除巨集：{error}").format(error=exc))
                 return
+            self._forget_unsaved(self.macro.name)
             self.macro = None
             self.refresh_macro_list()
 
@@ -737,23 +766,29 @@ class KbmApp:
         ok.pack(side="right", padx=(0, 6))
         self._show_dialog(dialog, ok)
         if result:
+            before = self.macro.trigger, self.macro.trigger_mode
             self.macro.trigger, self.macro.trigger_mode = result[0]
-            self._save_macro()
+            if not self._save_macro():
+                self.macro.trigger, self.macro.trigger_mode = before
             self._show_trigger()
 
     def _triggers_toggled(self):
         self.settings.triggers_enabled = bool(self.triggers_var.get())
         self._persist_settings()
 
-    def _gap_changed(self):
+    def _save_gap(self):
+        """Use the gap as typed so far, without touching the field."""
         try:
             value = max(0, min(5000, int(self.gap_var.get())))
         except ValueError:
-            value = self.settings.loop_gap_ms
-        self.gap_var.set(str(value))
-        self.settings.loop_gap_ms = value
-        self._persist_settings()
-        self._update_short_note()
+            return
+        if value != self.settings.loop_gap_ms:
+            self.settings.loop_gap_ms = value
+            self._persist_settings()
+
+    def _gap_changed(self):
+        self._save_gap()
+        self.gap_var.set(str(self.settings.loop_gap_ms))
 
     # -- game input rate ------------------------------------------------------------
 
@@ -883,7 +918,7 @@ class KbmApp:
     def _play(self, name, loops=1):
         """Start ``name``; True when it is playing now."""
         try:
-            macro = self.macro if self.macro and self.macro.name == name else self.library.load(name)
+            macro = self.macro if self.macro and self.macro.name == name else self._load(name)
         except (OSError, MacroFormatError) as exc:
             self._set_status("無法讀取巨集：{error}", error=lambda exc=exc: error_text(exc, self.tr))
             return False
@@ -899,6 +934,7 @@ class KbmApp:
         self._hold_playing = None
         if self.player.running:
             self.player.stop()
+        self._save_gap()
         try:
             self.player.play(macro.steps, loops=loops, loop_gap_ms=self.settings.loop_gap_ms,
                              name=name,
@@ -948,9 +984,13 @@ class KbmApp:
         skipped = len(recorder.skipped)
         if steps:
             self.macro.steps = steps
-            self._save_macro()
-            self._set_status("錄製完成：{count} 步，已達步數上限。" if recorder.limit_reached
-                             else "錄製完成：{count} 步。", count=len(steps))
+            self._unsaved[self.macro.name] = self.macro
+            if not self._save_macro():
+                # Kept for as long as the tool runs, whatever is selected.
+                self._set_status(UNSAVED, count=len(steps))
+            else:
+                self._set_status("錄製完成：{count} 步，已達步數上限。" if recorder.limit_reached
+                                 else "錄製完成：{count} 步。", count=len(steps))
         else:
             self._set_status("沒有錄到任何按鍵。")
         if skipped:
@@ -1007,6 +1047,7 @@ class KbmApp:
             pass
 
     def toggle_language(self):
+        self._save_gap()  # build() shows the saved value: keep a typed one
         self.settings.language = "en" if self.settings.language == "zh" else "zh"
         self.tr.language = self.settings.language
         self._persist_settings()
@@ -1217,6 +1258,12 @@ class KbmApp:
         self._closed = True
         try:
             self.stop_all()
+            self._save_gap()
+            for macro in self._unsaved.values():
+                try:
+                    self.library.save(macro)  # the last chance to keep it
+                except (OSError, MacroFormatError):
+                    pass
         finally:
             self.connection.stop()  # first: it cancels a request S2P does not answer
             if self._trigger_monitor is not None:

@@ -512,8 +512,16 @@ class SimApp:
             return
         if not self._handle_window_requests():
             return
-        self._render()
-        self._tick_job = self.root.after(250, self._tick)
+        try:
+            self._render()
+        finally:
+            # Even after an unexpected error: without the timer S2P's Open and
+            # quit requests would never be handled again.
+            try:
+                if self.root.winfo_exists():
+                    self._tick_job = self.root.after(250, self._tick)
+            except tk.TclError:
+                pass  # closed meanwhile
 
     def close(self):
         try:
