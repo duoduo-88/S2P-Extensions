@@ -1,6 +1,7 @@
 """Smoke test of the Tk window with a fake S2P connection."""
 
 import gc
+import queue
 import sys
 import tempfile
 import time
@@ -761,7 +762,165 @@ class MacroAppTests(unittest.TestCase):
         self.assertIn("not saved", self.app.status_text)
         self.assertEqual(len(self.app.macro.steps), 2)
         self.assertEqual(len(self.app.step_tree.get_children()), 2)
+        name = self.app.macro.name
+        self.assertEqual(self.app.macro_list.get(0, "end"), ("Buttons", "Stick", name))
+
+        self.app.toggle_language()  # rebuilds the window
+        self.assertEqual((self.app.macro.name, len(self.app.macro.steps)), (name, 2))
+        self.assertIn("尚未存檔", self.app.status_text)
+        self.select("Buttons")  # as a controller trigger does
+        self.assertEqual(self.app.macro.name, "Buttons")
+        self.assertNotEqual(self.app._unique_name(name), name)
+        self.select(name)
+        self.assertEqual(len(self.app.macro.steps), 2)
+
+        with patch.object(self.app, "_ask_name", return_value="Kept"):
+            self.app.rename_macro()  # writes the file first
+        self.assertEqual(self.app.macro_list.get(0, "end"), ("Buttons", "Kept", "Stick"))
+        self.assertNotIn("尚未存檔", self.app.status_text)
+        self.assertEqual(len(self.app.library.load("Kept").steps), 2)
+
+    def test_step_edits_that_could_not_be_saved_are_kept(self):
+        new = Step(77, ("Y",))
+        edits = (
+            ("add", self.app.add_step, lambda steps: steps[:1] + [new] + steps[1:]),
+            ("edit", self.app.edit_step, lambda steps: [new] + steps[1:]),
+            ("move", lambda: self.app.move_step(1), lambda steps: [steps[1], steps[0]] + steps[2:]),
+            ("delete", self.app.delete_steps, lambda steps: steps[1:]),
+        )
+        for label, action, expected in edits:
+            with self.subTest(label):
+                self.app.library.save(Macro("Buttons", [Step(50, ("A",)), Step(60, ("B",))]))
+                self.select("Buttons")
+                wanted = expected(list(self.app.macro.steps))
+                self.app.step_tree.selection_set("0")
+                with patch.object(self.app.library, "save", side_effect=OSError("disk full")), \
+                        patch.object(self.app, "_message"), \
+                        patch.object(self.app, "edit_step_dialog", return_value=new):
+                    action()
+                self.assertIn("Buttons", self.app.status_text)
+                self.assertTrue("not saved" in self.app.status_text or "尚未存檔" in self.app.status_text)
+                self.app.toggle_language()  # rebuilds the window
+                self.select("Stick")        # as a controller trigger does
+                self.select("Buttons")
+                self.assertEqual(self.app.macro.steps, wanted)
+                self.assertEqual(self.app.macro_list.get(0, "end"), ("Buttons", "Stick"))
+                self.app._save_steps()  # the next change that can be saved
+                self.assertEqual(self.app.library.load("Buttons").steps, wanted)
+                self.assertEqual((self.app._unsaved, self.app.status_text), ({}, ""))
+
+    def test_saving_another_macro_keeps_the_unsaved_message(self):
+        self.select("Stick")
+        with patch.object(self.app.library, "save", side_effect=OSError("disk full")), \
+                patch.object(self.app, "_message"):
+            self.app.step_tree.selection_set("0")
+            self.app.move_step(1)
+        self.select("Buttons")
+        self.app.step_tree.selection_set("0")
+        self.app.move_step(1)  # this one can be saved
+        self.assertIn('"Stick" is not saved', self.app.status_text)
+        self.assertEqual(list(self.app._unsaved), ["Stick"])
+
+    def notice_app(self):
+        root, requests = tk.Tk(), queue.SimpleQueue()
+        self.addCleanup(gc.collect)
+        return root, requests, lambda: app_module.MacroApp(
+            root, data_dir=self.data / "fresh", connection_factory=FakeConnection,
+            show_requests=requests, start_hidden=True)
+
+    def test_s2p_can_end_the_tool_while_the_notice_is_open(self):
+        root, requests, start = self.notice_app()
+        root.after(300, lambda: requests.put("exit"))
+        guard = root.after(5000, root.destroy)
+        started = time.monotonic()
+        start()
+        self.assertLess(time.monotonic() - started, 3)
+        root.after_cancel(guard)
+        root.update()  # closes itself, as after "Exit"
+        with self.assertRaises(tk.TclError):
+            root.winfo_exists()
+
+    def test_open_in_s2p_shows_the_notice(self):
+        root, requests, start = self.notice_app()
+        seen = []
+
+        def look():
+            dialog = next(w for w in root.winfo_children() if isinstance(w, tk.Toplevel))
+            seen.append((shown.call_count, dialog.focus_lastfor().winfo_class()))
+            dialog.destroy()
+
+        root.after(300, lambda: requests.put("show"))
+        root.after(1200, look)
+        with patch.object(app_module.MacroApp, "show_window") as shown:
+            start()
+        root.update()
+        self.assertEqual(seen, [(1, "TButton")])
+
+    def test_closing_tries_to_save_an_unsaved_recording_again(self):
+        self.app._unsaved["Rec"] = Macro("Rec", [Step(10, ("A",))])
+        library = self.app.library
+        self.app.close()
+        self.assertEqual(library.load("Rec").steps, [Step(10, ("A",))])
+
+    def test_an_unsaved_recording_can_be_deleted(self):
+        self.app._unsaved["Rec"] = Macro("Rec", [Step(10, ("A",))])
+        self.app.refresh_macro_list("Rec")
+        with patch.object(app_module.messagebox, "askyesno", return_value=True):
+            self.app.delete_macro()
         self.assertEqual(self.app.macro_list.get(0, "end"), ("Buttons", "Stick"))
+        self.assertEqual(self.app.status_text, "")
+
+    def test_a_language_switch_keeps_typed_options_and_the_recording_row(self):
+        self.app.loops_var.set("7")
+        self.app.gap_var.set("120")
+        self.app.toggle_language()
+        self.assertEqual((self.app.loops_var.get(), self.app.gap_var.get()), ("7", "120"))
+        self.select("Buttons")
+        self.app.start_recording()
+        self.app.toggle_language()
+        self.assertEqual(self.app.macro_list.get(0, "end"), ("Buttons", "Stick", "● Recording…"))
+        self.assertEqual(self.app.macro_list.curselection(), (2,))
+        self.app.stop_all()
+        self.assertEqual(self.app.macro_list.get(0, "end"), ("Buttons", "Stick"))
+
+    def test_a_macro_waiting_for_a_stick_gives_up_when_s2p_is_gone(self):
+        connection = self.app.connection
+
+        def reconnect():  # S2P closed at this moment
+            connection.client = None
+            connection.on_change("connecting", "")
+
+        for state in ("connecting", "rejected"):
+            with self.subTest(state=state), \
+                    patch.object(app_module, "STICK_CLAIM_TIMEOUT", 0.15), \
+                    patch.object(connection, "reconnect", reconnect):
+                connection.client = FakeClient()
+                self.select("Stick")
+                self.app.start_playback()
+                connection.on_change(state, "")
+                self.pump(0.6)
+                self.assertIsNone(self.app._pending_play)
+                self.assertIn("Not connected", self.app.status_text)
+                connection.client = client = FakeClient(sticks=("left",))
+                connection.on_change("connected", "")
+                self.pump(0.2)
+                self.assertEqual(client.states, [])  # nobody pressed Play
+
+    def test_a_refused_stick_claim_still_plays_without_the_stick(self):
+        connection = self.app.connection
+        reconnect = connection.reconnect
+
+        def refuse():
+            connection.reconnect = reconnect
+            connection.client = None
+            connection.on_change("rejected", "stick_in_use")
+
+        connection.reconnect = refuse
+        self.select("Stick")
+        self.app.start_playback()
+        self.pump(0.4)
+        self.assertIsNone(self.app._pending_play)
+        self.assertIn((("B",), None), connection.client.states)
 
     def test_a_long_name_still_gets_a_free_one(self):
         for length in (78, 80, 90):

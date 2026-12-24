@@ -2,6 +2,7 @@
 
 import gc
 import json
+import queue
 import re
 import tempfile
 import threading
@@ -649,6 +650,152 @@ class AppTests(unittest.TestCase):
             app._tick()
             self.assertTrue(self.wait_until(lambda: open_with_timer))
         self.assertEqual(open_with_timer, [True])
+
+    def test_a_recording_that_could_not_be_saved_is_kept(self):
+        app = self.app
+        self.use_trigger()
+        app.library.save(Macro("Other", [Step(20, ("B",))]))
+        app.refresh_macro_list("Copy")
+        app.start_recording()
+        app.recorder.key(0x41, True)
+        time.sleep(0.02)
+        app.recorder.key(0x41, False)
+        with patch.object(app.library, "save", side_effect=OSError("disk full")), \
+                patch.object(app, "_message"):
+            app.stop_all()
+            app.root.update()
+        self.assertIn("尚未存檔", app._status[0])
+        app.toggle_language()  # rebuilds the window
+        self.assertEqual((app.macro.name, app.macro.steps[0].keys), ("Copy", ("A",)))
+        app.refresh_macro_list("Other")
+        self.assertEqual(app.macro.name, "Other")
+        self.assertEqual(app._load("Copy").steps[0].keys, ("A",))  # also what its trigger plays
+        app.refresh_macro_list("Copy")
+        with patch.object(app, "_ask_name", return_value="Paste"):
+            app.rename_macro()
+        self.assertEqual(app.library.load("Paste").steps[0].keys, ("A",))
+        self.assertEqual(app.macro_list.get(0, "end"), ("Other", "Paste"))
+        self.assertNotIn("尚未存檔", app._status[0])
+
+    def test_step_edits_that_could_not_be_saved_are_kept(self):
+        app, new = self.app, Step(77, ("Z",))
+        app.library.save(Macro("Other", [Step(20, ("B",))]))
+        edits = (
+            ("add", app.add_step, lambda steps: steps[:1] + [new] + steps[1:]),
+            ("edit", app.edit_step, lambda steps: [new] + steps[1:]),
+            ("move", lambda: app.move_step(1), lambda steps: [steps[1], steps[0]] + steps[2:]),
+            ("delete", app.delete_steps, lambda steps: steps[1:]),
+        )
+        for label, action, expected in edits:
+            with self.subTest(label):
+                app.library.save(Macro("Copy", [Step(50, ("A",)), Step(60, ("B",))]))
+                app.refresh_macro_list("Copy")
+                wanted = expected(list(app.macro.steps))
+                app.tree.selection_set("0")
+                with patch.object(app.library, "save", side_effect=OSError("disk full")), \
+                        patch.object(app, "_message"), \
+                        patch.object(app, "edit_step_dialog", return_value=new):
+                    action()
+                    app.root.update()
+                self.assertIn("尚未存檔", app._status[0])
+                app.toggle_language()  # rebuilds the window
+                app.refresh_macro_list("Other")
+                app.refresh_macro_list("Copy")
+                self.assertEqual(app.macro.steps, wanted)
+                app._save_steps()  # the next change that can be saved
+                self.assertEqual(app.library.load("Copy").steps, wanted)
+                self.assertEqual((app._unsaved, app._status[0]), ({}, "就緒"))
+
+    def test_saving_another_macro_keeps_the_unsaved_message(self):
+        app = self.app
+        for name in ("Copy", "Other"):
+            app.library.save(Macro(name, [Step(50, ("A",)), Step(60, ("B",))]))
+        app.refresh_macro_list("Copy")
+        app.tree.selection_set("0")
+        with patch.object(app.library, "save", side_effect=OSError("disk full")), \
+                patch.object(app, "_message"):
+            app.move_step(1)
+            app.root.update()
+        app.refresh_macro_list("Other")
+        app.tree.selection_set("0")
+        app.move_step(1)  # this one can be saved
+        self.assertIn("尚未存檔", app._status[0])
+        self.assertEqual((app._status[1], list(app._unsaved)), ({"name": "Copy"}, ["Copy"]))
+
+    def test_s2p_can_end_the_tool_while_the_notice_is_open(self):
+        root, requests = tk.Tk(), queue.SimpleQueue()
+        root.after(300, lambda: requests.put("exit"))
+        guard = root.after(5000, root.destroy)
+        started = time.monotonic()
+        app_module.KbmApp(root, data_dir=Path(self.folder.name) / "fresh",
+                          connection_factory=FakeConnection, show_requests=requests)
+        self.assertLess(time.monotonic() - started, 3)
+        root.after_cancel(guard)
+        root.update()  # closes itself, as after "Exit"
+        with self.assertRaises(tk.TclError):
+            root.winfo_exists()
+
+    def test_closing_tries_to_save_an_unsaved_recording_again(self):
+        self.app._unsaved["Copy"] = Macro("Copy", [Step(30, ("A",))])
+        self.app.close()
+        self.assertEqual(self.app.library.load("Copy").steps, [Step(30, ("A",))])
+
+    def test_a_typed_gap_is_used_at_once_and_kept_by_a_language_switch(self):
+        app = self.app
+        self.save_hold_macro()
+        app.gap_var.set("400")
+        with patch.object(app.player, "play") as play:
+            self.trigger(("press", "Fire"))
+        self.assertEqual(play.call_args.kwargs["loop_gap_ms"], 400)
+        app.gap_var.set("250")
+        app.toggle_language()
+        self.assertEqual((app.gap_var.get(), app.settings.loop_gap_ms), ("250", 250))
+        app.gap_var.set("")  # still being typed
+        app._play("Copy")
+        self.assertEqual((app.gap_var.get(), app.settings.loop_gap_ms), ("", 250))
+
+    def test_a_trigger_that_could_not_be_saved_is_not_shown(self):
+        app = self.app
+        self.use_trigger()
+        shown = app.trigger_label.cget("text")
+
+        def clear(dialog, _focus):
+            button = next(widget for frame in dialog.winfo_children()
+                          for row in frame.winfo_children() for widget in row.winfo_children()
+                          if widget.winfo_class() == "TButton" and widget.cget("text") == "清除")
+            button.invoke()
+
+        with patch.object(app, "_show_dialog", clear), patch.object(app, "_message"), \
+                patch.object(app.library, "save", side_effect=OSError("read-only")):
+            app.edit_trigger()
+            app.root.update()
+        self.assertEqual(app.trigger_label.cget("text"), shown)
+        self.assertEqual(app.macro.trigger, app._triggers["Copy"][0])
+        with patch.object(app, "_show_dialog", clear):
+            app.edit_trigger()
+        self.assertEqual((app.macro.trigger, app._triggers), ((), {}))
+
+    def test_a_macro_renamed_while_playing_still_stops_on_its_trigger(self):
+        app = self.app
+        self.save_hold_macro()
+        self.trigger(("press", "Copy"))
+        app.refresh_macro_list("Copy")
+        with patch.object(app, "_ask_name", return_value="Paste"):
+            app.rename_macro()
+        self.assertTrue(app.player.running)
+        self.assertEqual(app._status[1], {"name": "Paste"})
+        self.trigger(("press", "Paste"))
+        self.assertTrue(self.wait_until(lambda: not app.player.running))
+
+    def test_a_held_macro_renamed_in_the_window_stops(self):
+        app = self.app
+        self.save_hold_macro()
+        self.trigger(("press", "Fire"))
+        app.refresh_macro_list("Fire")
+        with patch.object(app, "_ask_name", return_value="Fire 2"):
+            app.rename_macro()  # letting go would report nothing for it now
+        self.assertIsNone(app._hold_playing)
+        self.assertTrue(self.wait_until(lambda: not app.player.running))
 
     def test_a_press_waiting_when_triggers_are_turned_off_is_dropped(self):
         self.save_hold_macro()

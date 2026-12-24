@@ -129,8 +129,8 @@ EN = {
     "播放完成（{loops} 次）": "Playback finished (passes: {loops})",
     "播放已停止": "Playback stopped",
     "已錄製「{name}」，共 {count} 步": "Recorded \"{name}\" (steps: {count})",
-    "錄製內容（{count} 步）尚未存檔，選擇其他巨集前請先按「匯出...」保存。": (
-        "The recording (steps: {count}) is not saved. Choose Export... before you select another macro."
+    "巨集「{name}」尚未存檔，結束工具前請先按「匯出...」保存。": (
+        "The macro \"{name}\" is not saved. Choose Export... before the tool closes."
     ),
     "沒有錄到任何輸入。": "No input was recorded.",
     "錄製中斷：{error}": "Recording interrupted: {error}",
@@ -172,8 +172,8 @@ EN = {
     "使用聲明": "Notice",
     "我已了解": "I understand",
     "結束": "Exit",
-    "提示：Esc 可立即停止播放。使用前請確認遊戲與服務規範，使用後果由使用者自行負責。": (
-        "Tip: Esc stops playback immediately. Check game and service rules before use; you are "
+    "提示：在此視窗按 Esc 可立即停止播放。使用前請確認遊戲與服務規範，使用後果由使用者自行負責。": (
+        "Tip: Esc in this window stops playback at once. Check game and service rules before use; you are "
         "responsible for how you use this tool."
     ),
     "未授權（請先把此工具加入 S2P 的擴充工具清單）": (
@@ -201,7 +201,7 @@ NOTICE = {
             "部分遊戲或線上服務禁止巨集、自動化或外部輸入，請先確認規範。",
             "在不允許的情況下使用，可能導致帳號受限。",
             "本工具不包含任何規避反作弊系統的功能。",
-            "隨時可按 Esc 或「停止」結束播放。",
+            "要結束播放，請按「停止」，或在工具視窗按 Esc。",
             "本工具停止、關閉或當機時，S2P 會立即放開它按住的所有輸入。",
         ),
     },
@@ -218,7 +218,7 @@ NOTICE = {
             "input; check their rules first.",
             "Using it where it is not allowed may get your account restricted.",
             "This tool contains no feature to bypass any anti-cheat system.",
-            "Press Esc or Stop to end playback at any time.",
+            "To end playback, choose Stop or press Esc in the tool's window.",
             "When this tool stops, closes or crashes, S2P releases all of its input "
             "immediately.",
         ),

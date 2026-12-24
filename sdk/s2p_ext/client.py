@@ -87,10 +87,14 @@ class ExtensionClient:
         pipe, self._pipe = self._pipe, None  # no new request starts on it
         if pipe is None:
             return
-        if not self._lock_for_close(pipe):
+        answering = self._lock.acquire(timeout=0.1)
+        if not answering and not self._cancel_request(pipe):
             return  # still stuck in Windows: the pipe closes with that request
         try:
-            pipe.write(b'{"type":"bye"}\n')
+            if answering:
+                # Not to a silent S2P: with the pipe full of unread messages
+                # this would wait for S2P too.  Closing the pipe says the same.
+                pipe.write(b'{"type":"bye"}\n')
         except (OSError, ValueError):
             pass
         finally:
@@ -100,14 +104,13 @@ class ExtensionClient:
                 pass
             self._lock.release()
 
-    def _lock_for_close(self, pipe):
-        """Take the lock.  A request S2P does not answer holds it for as long
-        as S2P stays silent, and close() runs on the window thread, so such a
-        request is cancelled."""
-        for _attempt in range(10):
+    def _cancel_request(self, pipe):
+        """Take the lock from a request S2P does not answer.  It would hold it
+        for as long as S2P stays silent, and close() runs on the window thread."""
+        for _attempt in range(9):
+            self._cancel_io(pipe)
             if self._lock.acquire(timeout=0.1):
                 return True
-            self._cancel_io(pipe)
         return False
 
     @staticmethod

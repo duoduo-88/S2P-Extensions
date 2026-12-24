@@ -65,7 +65,8 @@ own and does not modify S2P.
 1. Select **Record**. A **● Recording…** entry appears in the list at once,
    and the step table shows what is recorded as it happens. Timing starts at
    the first input, so idle time before it is not recorded.
-2. Use the physical controller, then select **Stop** or press Esc.
+2. Use the physical controller, then select **Stop**, or press Esc in the
+   tool's window.
 3. The new macro is named **Rec date time**; you can rename it.
 
 Recording captures S2P's output after curves, gyro and button mapping, and
@@ -75,8 +76,9 @@ sticks** to record the sticks too.
 
 ## Playback
 
-- Select a macro and choose **Play**. Esc or **Stop** ends playback at any
-  time and releases every input immediately.
+- Select a macro and choose **Play**. **Stop**, or Esc in the tool's window,
+  ends playback and releases every input immediately. While the game has the
+  focus, Esc goes to the game; stop with the macro's trigger instead.
 - **Repeat**: 0 repeats until stopped.
 - **Speed**: 0.25x to 2x.
 - **Loop gap ms**: how long all input is released between repeats, so a

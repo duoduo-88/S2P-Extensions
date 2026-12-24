@@ -17,6 +17,7 @@ from s2p_ext import AutoConnection, ExtensionClient, S2PError
 from s2p_ext.help_tip import HelpTip
 from s2p_ext.messages import error_text
 from s2p_ext.single_instance import SingleInstance
+from s2p_ext.window import answer_requests_during
 
 from . import __version__
 from .engine import MacroPlayer, MacroRecorder, TriggerMonitor
@@ -51,6 +52,7 @@ STICK_LABEL = {"left": "左搖桿", "right": "右搖桿"}
 FIELD_LABEL = {"lt": "LT", "rt": "RT", "lx": "左搖桿 X", "ly": "左搖桿 Y", "rx": "右搖桿 X", "ry": "右搖桿 Y"}
 COLORS = {"connected": "#138A36", "connecting": "#D97A00", "rejected": "#C62828"}
 STICK_CLAIM_TIMEOUT = 3.0
+UNSAVED = "巨集「{name}」尚未存檔，結束工具前請先按「匯出...」保存。"
 # Steps shorter than the selected game input rate's GAME_INPUT_RATES value may
 # be missed by the game; they are shown in this color.
 SHORT_STEP_COLOR = "#B45309"
@@ -147,6 +149,7 @@ class MacroApp:
         self.library = MacroLibrary(self.data_dir / "macros")
         self.tr = Translator(self.settings.language)
         self.macro = None
+        self._unsaved = {}  # name -> macro whose steps could not be saved
         self.recorder = None
         self.player = MacroPlayer(self._send_step, self._release)
         self._player_progress = None
@@ -445,13 +448,13 @@ class MacroApp:
         status.rowconfigure(1, minsize=line * 3 + self._px(4))
         self.tip_label = ttk.Label(
             status, foreground="#666666",
-            text=tr("提示：Esc 可立即停止播放。使用前請確認遊戲與服務規範，使用後果由使用者自行負責。"),
+            text=tr("提示：在此視窗按 Esc 可立即停止播放。使用前請確認遊戲與服務規範，使用後果由使用者自行負責。"),
             wraplength=self._px(500), justify="left",
         )
         self.tip_label.grid(row=2, column=0, columnspan=3, sticky="w", pady=(4, 0))
         status.bind("<Configure>", lambda _event: self.root.after_idle(self._wrap_status))
 
-        self.refresh_macro_list(self.settings.last_macro)
+        self.refresh_macro_list(self.macro.name if self.macro else self.settings.last_macro)
         self._render_connection()
 
     def _wrap_status(self):
@@ -531,6 +534,7 @@ class MacroApp:
         return ("、" if self.tr.language == "zh" else " and ").join(names)
 
     def toggle_language(self):
+        self._save_options()  # build() shows the saved values: keep typed ones
         self.settings.language = "en" if self.settings.language == "zh" else "zh"
         self.tr.language = self.settings.language
         self._persist_settings()
@@ -620,6 +624,7 @@ class MacroApp:
         ok = ttk.Button(buttons, text=tr("我已了解"), command=accept)
         ok.pack(side="right", padx=(0, 6))
         dialog.protocol("WM_DELETE_WINDOW", dialog.destroy)
+        answer_requests_during(dialog, self._show_requests, self.show_window)
         self._show_dialog(dialog, ok)
         if accepted.get():
             self.settings.notice_accepted = True
@@ -742,10 +747,13 @@ class MacroApp:
         if self._trigger_monitor is not None:
             self._trigger_monitor.set_triggers(self._triggers)
         names = self.library.names()
+        names += [name for name in self._unsaved if name not in names]
         self.macro_list.delete(0, "end")
         for name in names:
             self.macro_list.insert("end", name)
-        if select in names:
+        if self.recorder is not None:
+            self._show_recording_row()
+        elif select in names:
             index = names.index(select)
             self.macro_list.selection_set(index)
             self.macro_list.see(index)
@@ -758,13 +766,19 @@ class MacroApp:
         self.macro = None
         if selection:
             name = self.macro_list.get(selection[0])
-            try:
-                self.macro = self.library.load(name)
-            except (OSError, MacroFormatError) as exc:
-                self._message("showerror", self.tr("無法讀取巨集：{error}").format(error=error_text(exc, self.tr)))
+            if name in self._unsaved:
+                self.macro = self._unsaved[name]
+                if not self._busy():
+                    self._set_status(UNSAVED, name=name)
             else:
-                self.settings.last_macro = name
-                self._persist_settings()
+                try:
+                    self.macro = self.library.load(name)
+                except (OSError, MacroFormatError) as exc:
+                    self._message("showerror", self.tr("無法讀取巨集：{error}").format(
+                        error=error_text(exc, self.tr)))
+                else:
+                    self.settings.last_macro = name
+                    self._persist_settings()
         self.refresh_steps()
         self._show_trigger()
 
@@ -857,7 +871,26 @@ class MacroApp:
             self._message("showerror", self.tr("無法儲存巨集：{error}").format(
                 error=error_text(exc, self.tr)))
             return False
+        self._forget_unsaved(self.macro.name)
         return True
+
+    def _save_steps(self):
+        """Save new or edited steps.  When that fails they are kept for as long
+        as the tool runs, whatever is selected, so they can still be exported."""
+        self._unsaved[self.macro.name] = self.macro
+        saved = self._save_macro()
+        if not saved:
+            self._set_status(UNSAVED, name=self.macro.name)
+        return saved
+
+    def _forget_unsaved(self, name):
+        if self._unsaved.pop(name, None) is not None and self._status[:1] == (
+                (UNSAVED, {"name": name}),):
+            self._set_status()
+
+    def _name_taken(self, name):
+        return self.library.exists(name) or any(
+            self.library.same_file(name, other) for other in self._unsaved)
 
     def _ask_name(self, initial=""):
         tr = self.tr
@@ -886,14 +919,14 @@ class MacroApp:
         if not name:
             return None
         same = initial and self.library.same_file(name, initial)  # for example only a -> A
-        if not same and self.library.exists(name):
+        if not same and self._name_taken(name):
             self._message("showwarning", tr("已有同名巨集。"))
             return None
         return name
 
     def _unique_name(self, base):
         name, number = base, 2
-        while self.library.exists(name):
+        while self._name_taken(name):
             # Within the part of the name its file name keeps, or a long name
             # would lead to the same file with every number.
             suffix = f" ({number})"
@@ -915,6 +948,8 @@ class MacroApp:
             return
         name = self._ask_name(self.macro.name)
         if name and name != self.macro.name:
+            if self.macro.name in self._unsaved and not self._save_macro():
+                return  # its file does not hold these steps
             try:
                 self.library.rename(self.macro.name, name)
             except (OSError, MacroFormatError) as exc:
@@ -937,6 +972,7 @@ class MacroApp:
             except OSError as exc:
                 self._message("showerror", self.tr("無法刪除巨集：{error}").format(error=exc))
                 return
+            self._forget_unsaved(self.macro.name)
             self.refresh_macro_list()
 
     def import_macro(self):
@@ -1057,7 +1093,7 @@ class MacroApp:
         step = self.edit_step_dialog(Step(100))
         if step is not None:
             self.macro.steps.insert(position, step)
-            self._save_macro()
+            self._save_steps()
             self.refresh_steps((position,))
 
     def edit_step(self):
@@ -1068,7 +1104,7 @@ class MacroApp:
         step = self.edit_step_dialog(self.macro.steps[index])
         if step is not None:
             self.macro.steps[index] = step
-            self._save_macro()
+            self._save_steps()
             self.refresh_steps((index,))
 
     def delete_steps(self):
@@ -1077,7 +1113,7 @@ class MacroApp:
             return
         for index in reversed(selected):
             del self.macro.steps[index]
-        self._save_macro()
+        self._save_steps()
         self.refresh_steps((min(selected[0], len(self.macro.steps) - 1),))
 
     def move_step(self, offset):
@@ -1089,7 +1125,7 @@ class MacroApp:
             return
         steps = self.macro.steps
         steps[index], steps[target] = steps[target], steps[index]
-        self._save_macro()
+        self._save_steps()
         self.refresh_steps((target,))
 
     def edit_step_dialog(self, step):
@@ -1186,12 +1222,15 @@ class MacroApp:
         self._hold_active = None  # an earlier hold trigger must not end the recording
         self.recorder = MacroRecorder(client.get_input, record_sticks=self.settings.record_sticks)
         self.recorder.start()
-        # Show the new recording in the list right away; steps fill in live.
+        self._show_recording_row()
+        self.refresh_steps(steps=[])
+
+    def _show_recording_row(self):
+        """Show the new recording in the list right away; its steps fill in live."""
         self.macro_list.selection_clear(0, "end")
         self.macro_list.insert("end", self.tr("● 錄製中…"))
         self.macro_list.selection_set("end")
         self.macro_list.see("end")
-        self.refresh_steps(steps=[])
 
     def _finish_recording(self):
         recorder, self.recorder = self.recorder, None
@@ -1205,19 +1244,11 @@ class MacroApp:
             self.refresh_macro_list(self.settings.last_macro)
             return
         name = self._unique_name(time.strftime("Rec %Y-%m-%d %H-%M-%S"))
-        macro = Macro(name, steps)
-        self.macro = macro
-        if self._save_macro():
-            self.refresh_macro_list(name)
+        self.macro = Macro(name, steps)
+        saved = self._save_steps()
+        self.refresh_macro_list(name)
+        if saved:
             self._set_status("已錄製「{name}」，共 {count} 步", name=name, count=len(steps))
-        else:
-            # Keep the only copy selected, so it can still be exported.
-            self.refresh_macro_list()
-            self.macro = macro
-            self.refresh_steps()
-            self._show_trigger()
-            self._set_status("錄製內容（{count} 步）尚未存檔，選擇其他巨集前請先按「匯出...」保存。",
-                             count=len(steps))
         if recorder.frames_missed:
             self._add_status(
                 "錄製時未讀到 {missed}/{total} 幀，極短的變化可能沒錄到。",
@@ -1286,13 +1317,16 @@ class MacroApp:
         state, _detail = self._connection_state
         client = self.client
         claimed = client is not None and set(self._wanted_sticks) <= client.granted_sticks
-        if claimed or time.monotonic() >= self._pending_play or state == "rejected":
-            if not claimed:
+        refused = state == "rejected" and self._wanted_sticks
+        if claimed or refused or time.monotonic() >= self._pending_play:
+            if not claimed and self._wanted_sticks:
                 # Another tool owns the stick: play without it.
                 self._claim_sticks(())
                 if self.client is None:
                     self._pending_play = time.monotonic() + STICK_CLAIM_TIMEOUT
                     return
+            # Without a client by now, S2P is gone: this gives up instead of
+            # playing by itself whenever S2P comes back.
             self._begin_playback()
 
     def _update_trigger_monitor(self):
@@ -1490,6 +1524,11 @@ class MacroApp:
         try:
             self.stop_all()  # playback always releases its input first
             self._save_options()
+            for macro in self._unsaved.values():
+                try:
+                    self.library.save(macro)  # the last chance to keep it
+                except (OSError, MacroFormatError):
+                    pass
         finally:
             self.connection.stop()  # first: it cancels a request S2P does not answer
             if self._trigger_monitor is not None:

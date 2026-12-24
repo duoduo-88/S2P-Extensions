@@ -50,6 +50,9 @@ The tool does not create a virtual controller and does not modify S2P.
      **Repeat gap ms** (all keys up) after each play, and stops as soon as
      they are let go.
 
+To stop playback with the keyboard, press **Esc** in the tool's window; while
+the game has the focus, Esc goes to the game.
+
 Triggers use the controller's own buttons, before S2P's mapping. Map the
 trigger button to **None** in S2P and the game never sees it.
 

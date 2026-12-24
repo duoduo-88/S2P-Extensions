@@ -83,10 +83,14 @@ class HardwareSync:
         """Stop syncing and hand the output back to S2P's injected path."""
         self._stop.set()
         self._wake.set()
-        if self._thread is not None and self._thread is not threading.current_thread():
+        if self._thread is None:
+            self._hand_back()  # never started
+        else:
+            # The thread hands it back: S2P may not answer that either, and
+            # then it reverts when this tool disconnects.
             self._thread.join(STOP_WAIT_SECONDS)
-            if self._thread.is_alive():
-                return  # S2P does not answer; it reverts when this tool disconnects
+
+    def _hand_back(self):
         client = self._get_client()
         status = self.snapshot().status or {}
         if client is not None and status.get("owned"):
@@ -102,6 +106,7 @@ class HardwareSync:
             self.step()
             self._wake.wait(self._interval)
             self._wake.clear()
+        self._hand_back()
 
     def _store(self, **values):
         with self._lock:

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import queue
 import sys
 import tkinter as tk
 
@@ -60,6 +61,29 @@ def bring_to_front(window):
         user32.SetForegroundWindow(hwnd)
     except (AttributeError, OSError, ValueError, tk.TclError):
         pass
+
+
+def answer_requests_during(dialog, requests, show_window, interval_ms=250):
+    """Handle S2P's "show" and "exit" requests while the first-run notice is
+    open: the tool's own timer starts only after it.  "exit" closes the notice
+    unanswered, which ends the tool."""
+
+    def check():
+        while True:
+            try:
+                request = requests.get_nowait()
+            except queue.Empty:
+                break
+            if request == "exit":
+                dialog.destroy()
+                return
+            show_window()
+            dialog.lift()
+            dialog.focus_lastfor().focus_force()  # its button, not the window behind
+        jobs[0] = dialog.after(interval_ms, check)
+
+    jobs = [dialog.after(interval_ms, check)]
+    dialog.bind("<Destroy>", lambda _event: dialog.after_cancel(jobs[0]), add="+")
 
 
 _window_lookup = None

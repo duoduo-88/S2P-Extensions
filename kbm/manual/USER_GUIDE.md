@@ -86,6 +86,9 @@ count how often the game reacts. About 6 reactions means 30 Hz, about 12 means
 | **Press** | Plays the macro once. Pressing the buttons again while it plays stops it. |
 | **Hold to repeat** | Repeats while the buttons are held, pausing **Repeat gap ms** (all keys up) after each play, and stops as soon as they are let go. After the connection to S2P was interrupted, let go and press them again. |
 
+You can also stop playback with **Stop**, or with **Esc** while the tool's
+window is active.
+
 Triggers use the controller's own buttons, before S2P's mapping (`A B X Y L R
 ZL ZR MINUS PLUS L_STK R_STK HOME CAPT C UP DOWN LEFT RIGHT GL GR`). Map a
 trigger button to **None** in S2P and the game never sees it. Untick
@@ -111,4 +114,5 @@ trigger button to **None** in S2P and the game never sees it. Untick
 | Not connected to S2P, or "keyboard/mouse input" is not allowed | Open S2P and allow the permission |
 | Keys S2P cannot send were skipped: ... | Those keys are not in the list above; edit the step by hand |
 | More than 16 keys were held at once; the extra ones were skipped | A step holds at most 16 keys; record with fewer keys held |
+| The macro "..." is not saved | The macro file could not be written, for example because the disk is full. The recording or edited steps are kept while the tool runs. Select **Export...** and save it somewhere else before you close the tool |
 | The game misses short presses | Lengthen the orange steps and check **Game input rate** (see 2). |
