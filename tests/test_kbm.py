@@ -2,6 +2,7 @@
 
 import gc
 import json
+import queue
 import re
 import tempfile
 import threading
@@ -675,6 +676,64 @@ class AppTests(unittest.TestCase):
         self.assertEqual(app.library.load("Paste").steps[0].keys, ("A",))
         self.assertEqual(app.macro_list.get(0, "end"), ("Other", "Paste"))
         self.assertNotIn("尚未存檔", app._status[0])
+
+    def test_step_edits_that_could_not_be_saved_are_kept(self):
+        app, new = self.app, Step(77, ("Z",))
+        app.library.save(Macro("Other", [Step(20, ("B",))]))
+        edits = (
+            ("add", app.add_step, lambda steps: steps[:1] + [new] + steps[1:]),
+            ("edit", app.edit_step, lambda steps: [new] + steps[1:]),
+            ("move", lambda: app.move_step(1), lambda steps: [steps[1], steps[0]] + steps[2:]),
+            ("delete", app.delete_steps, lambda steps: steps[1:]),
+        )
+        for label, action, expected in edits:
+            with self.subTest(label):
+                app.library.save(Macro("Copy", [Step(50, ("A",)), Step(60, ("B",))]))
+                app.refresh_macro_list("Copy")
+                wanted = expected(list(app.macro.steps))
+                app.tree.selection_set("0")
+                with patch.object(app.library, "save", side_effect=OSError("disk full")), \
+                        patch.object(app, "_message"), \
+                        patch.object(app, "edit_step_dialog", return_value=new):
+                    action()
+                    app.root.update()
+                self.assertIn("尚未存檔", app._status[0])
+                app.toggle_language()  # rebuilds the window
+                app.refresh_macro_list("Other")
+                app.refresh_macro_list("Copy")
+                self.assertEqual(app.macro.steps, wanted)
+                app._save_steps()  # the next change that can be saved
+                self.assertEqual(app.library.load("Copy").steps, wanted)
+                self.assertEqual((app._unsaved, app._status[0]), ({}, "就緒"))
+
+    def test_saving_another_macro_keeps_the_unsaved_message(self):
+        app = self.app
+        for name in ("Copy", "Other"):
+            app.library.save(Macro(name, [Step(50, ("A",)), Step(60, ("B",))]))
+        app.refresh_macro_list("Copy")
+        app.tree.selection_set("0")
+        with patch.object(app.library, "save", side_effect=OSError("disk full")), \
+                patch.object(app, "_message"):
+            app.move_step(1)
+            app.root.update()
+        app.refresh_macro_list("Other")
+        app.tree.selection_set("0")
+        app.move_step(1)  # this one can be saved
+        self.assertIn("尚未存檔", app._status[0])
+        self.assertEqual((app._status[1], list(app._unsaved)), ({"name": "Copy"}, ["Copy"]))
+
+    def test_s2p_can_end_the_tool_while_the_notice_is_open(self):
+        root, requests = tk.Tk(), queue.SimpleQueue()
+        root.after(300, lambda: requests.put("exit"))
+        guard = root.after(5000, root.destroy)
+        started = time.monotonic()
+        app_module.KbmApp(root, data_dir=Path(self.folder.name) / "fresh",
+                          connection_factory=FakeConnection, show_requests=requests)
+        self.assertLess(time.monotonic() - started, 3)
+        root.after_cancel(guard)
+        root.update()  # closes itself, as after "Exit"
+        with self.assertRaises(tk.TclError):
+            root.winfo_exists()
 
     def test_closing_tries_to_save_an_unsaved_recording_again(self):
         self.app._unsaved["Copy"] = Macro("Copy", [Step(30, ("A",))])

@@ -15,6 +15,7 @@ from s2p_ext.help_tip import HelpTip
 from s2p_ext.messages import UserMessageError, error_text
 from s2p_ext.single_instance import SingleInstance
 from s2p_ext.window import (
+    answer_requests_during,
     bring_to_front,
     center_window,
     enable_dpi_awareness,
@@ -54,7 +55,7 @@ REJECT_REASON = {
     "already_connected": "此工具已有另一份在執行",
     "unsupported_protocol": "協定版本不相容",
 }
-UNSAVED = "錄製內容（{count} 步）尚未存檔，結束工具前請先按「匯出...」保存。"
+UNSAVED = "巨集「{name}」尚未存檔，結束工具前請先按「匯出...」保存。"
 MOUSE_LABEL = {"LEFT": "左鍵", "RIGHT": "右鍵", "MIDDLE": "中鍵"}
 # Steps shorter than the selected game input rate's GAME_INPUT_RATES value may
 # be missed by some games; they are shown in this color (as in S2P-Joystick-Macro).
@@ -112,7 +113,7 @@ class KbmApp:
         self.library = MacroLibrary(self.data_dir / "kbm_macros")
         self.tr = Translator(self.settings.language)
         self.macro = None
-        self._unsaved = {}  # name -> macro whose recording could not be saved
+        self._unsaved = {}  # name -> macro whose steps could not be saved
         self.recorder = None
         self._recorder_factory = recorder_factory
         self.player = MacroPlayer(self._send, self._release)
@@ -410,7 +411,7 @@ class KbmApp:
                 self.settings.last_macro = name
                 self._persist_settings()
                 if name in self._unsaved and not self.player.running:
-                    self._set_status(UNSAVED, count=len(self.macro.steps))
+                    self._set_status(UNSAVED, name=name)
         self.refresh_steps()
         self._show_trigger()
 
@@ -508,8 +509,18 @@ class KbmApp:
         self._show_dialog(dialog, entry)
         return result[0] if result else None
 
+    def _save_steps(self):
+        """Save new or edited steps.  When that fails they are kept for as long
+        as the tool runs, whatever is selected, so they can still be exported."""
+        self._unsaved[self.macro.name] = self.macro
+        saved = self._save_macro()
+        if not saved:
+            self._set_status(UNSAVED, name=self.macro.name)
+        return saved
+
     def _forget_unsaved(self, name):
-        if self._unsaved.pop(name, None) is not None and self._status[0].startswith(UNSAVED):
+        if self._unsaved.pop(name, None) is not None and self._status[0].startswith(UNSAVED) and (
+                self._status[1]["name"] == name):
             self._set_status("就緒")
 
     def _name_taken(self, name):
@@ -539,7 +550,7 @@ class KbmApp:
         name = self._ask_name(self.tr("重新命名"), old)
         if name and name != old and self._unique(name, old):
             if old in self._unsaved and not self._save_macro():
-                return  # the file still holds the steps before the recording
+                return  # its file does not hold these steps
             try:
                 self.library.rename(old, name)
             except (OSError, MacroFormatError) as exc:
@@ -638,7 +649,7 @@ class KbmApp:
             selected = self._selected_steps()
             index = selected[-1] + 1 if selected else len(self.macro.steps)
             self.macro.steps.insert(index, step)
-            self._save_macro()
+            self._save_steps()
             self.refresh_steps(select=(index,))
 
     def edit_step(self):
@@ -648,7 +659,7 @@ class KbmApp:
         step = self.edit_step_dialog(self.macro.steps[selected[0]])
         if step is not None:
             self.macro.steps[selected[0]] = step
-            self._save_macro()
+            self._save_steps()
             self.refresh_steps(select=selected)
 
     def delete_steps(self):
@@ -657,7 +668,7 @@ class KbmApp:
             return
         for index in reversed(selected):
             del self.macro.steps[index]
-        self._save_macro()
+        self._save_steps()
         self.refresh_steps()
 
     def move_step(self, offset):
@@ -668,7 +679,7 @@ class KbmApp:
         if 0 <= target < len(self.macro.steps):
             steps = self.macro.steps
             steps[index], steps[target] = steps[target], steps[index]
-            self._save_macro()
+            self._save_steps()
             self.refresh_steps(select=(target,))
 
     def edit_step_dialog(self, step):
@@ -984,11 +995,7 @@ class KbmApp:
         skipped = len(recorder.skipped)
         if steps:
             self.macro.steps = steps
-            self._unsaved[self.macro.name] = self.macro
-            if not self._save_macro():
-                # Kept for as long as the tool runs, whatever is selected.
-                self._set_status(UNSAVED, count=len(steps))
-            else:
+            if self._save_steps():
                 self._set_status("錄製完成：{count} 步，已達步數上限。" if recorder.limit_reached
                                  else "錄製完成：{count} 步。", count=len(steps))
         else:
@@ -1159,6 +1166,7 @@ class KbmApp:
         ok = ttk.Button(buttons, text=tr("我已了解"), command=accept)
         ok.pack(side="right", padx=(0, 6))
         dialog.protocol("WM_DELETE_WINDOW", dialog.destroy)
+        answer_requests_during(dialog, self._show_requests, self.show_window)
         self._show_dialog(dialog, ok)
         if accepted.get():
             self.settings.notice_accepted = True

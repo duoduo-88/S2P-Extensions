@@ -1,6 +1,7 @@
 """S2P-Sim-Hardware: sync logic, settings and a Tk smoke test."""
 
 import gc
+import queue
 import re
 import tempfile
 import threading
@@ -314,6 +315,26 @@ class FakeConnection:
 class ManualSync(HardwareSync):
     def start(self):
         pass  # the test drives step() itself
+
+
+class NoticeTests(unittest.TestCase):
+    def test_s2p_can_end_the_tool_while_the_notice_is_open(self):
+        try:
+            root = tk.Tk()
+        except tk.TclError as exc:
+            self.skipTest(f"Tk unavailable: {exc}")
+        requests = queue.SimpleQueue()
+        root.after(300, lambda: requests.put("exit"))
+        guard = root.after(5000, root.destroy)
+        started = time.monotonic()
+        with tempfile.TemporaryDirectory() as folder:
+            app_module.SimApp(root, data_dir=folder, connection_factory=FakeConnection,
+                              sync_factory=ManualSync, show_requests=requests)
+            self.assertLess(time.monotonic() - started, 3)
+            root.after_cancel(guard)
+            root.update()  # closes itself, as after "Exit"
+        with self.assertRaises(tk.TclError):
+            root.winfo_exists()
 
 
 class AppTests(unittest.TestCase):

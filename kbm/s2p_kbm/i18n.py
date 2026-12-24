@@ -92,8 +92,8 @@ EN = {
     "播放中斷：{error}": "Playback interrupted: {error}",
     "上一個巨集尚未停止。": "the previous macro has not stopped yet.",
     "無法開始錄製：{error}": "Could not start recording: {error}",
-    "錄製內容（{count} 步）尚未存檔，結束工具前請先按「匯出...」保存。": (
-        "The recording (steps: {count}) is not saved. Choose Export... before the tool closes."
+    "巨集「{name}」尚未存檔，結束工具前請先按「匯出...」保存。": (
+        "The macro \"{name}\" is not saved. Choose Export... before the tool closes."
     ),
     "錄製中：直接操作鍵盤與滑鼠，按 Esc 或「停止」結束。": (
         "Recording: use the keyboard and mouse; press Esc or Stop to finish."

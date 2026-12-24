@@ -137,6 +137,54 @@ class SessionTests(unittest.TestCase):
         self.assertFalse(thread.is_alive())
         self.assertEqual(len(errors), 1)
 
+    @unittest.skipUnless(sys.platform == "win32", "Windows pipes")
+    def test_closing_does_not_write_to_a_pipe_a_silent_s2p_left_full(self):
+        read_end, write_end = os.pipe()  # nothing is ever read from it
+        reader = os.fdopen(read_end, "rb", buffering=0)
+        self.addCleanup(reader.close)
+        client = ExtensionClient("test")
+        client._pipe = os.fdopen(write_end, "wb", buffering=0)
+        errors, sent = [], []
+
+        def play():
+            try:
+                while True:
+                    client.send_state(("A",))
+                    sent.append(1)
+            except OSError as exc:
+                errors.append(exc)
+
+        thread = threading.Thread(target=play, daemon=True)
+        thread.start()
+        before = -1
+        while before != len(sent):  # until a send waits for room
+            before = len(sent)
+            time.sleep(0.1)
+        closing = threading.Thread(target=client.close, daemon=True)
+        closing.start()
+        closing.join(1.0)
+        blocked = closing.is_alive()
+        if blocked:
+            reader.read(65536)  # let the threads end
+        thread.join(2)
+        self.assertFalse(blocked)
+        self.assertEqual(len(errors), 1)
+
+    def test_closing_an_answering_s2p_says_goodbye(self):
+        class Pipe:
+            sent, closed = b"", False
+
+            def write(self, data):
+                self.sent += data
+
+            def close(self):
+                self.closed = True
+
+        client = ExtensionClient("test")
+        client._pipe = pipe = Pipe()
+        client.close()
+        self.assertEqual((pipe.sent, pipe.closed), (b'{"type":"bye"}\n', True))
+
     def test_closing_while_another_thread_drops_the_pipe_is_silent(self):
         class Pipe:
             def write(self, data):

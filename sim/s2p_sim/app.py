@@ -12,6 +12,7 @@ from tkinter import ttk
 from s2p_ext import AutoConnection, ExtensionClient
 from s2p_ext.help_tip import HelpTip
 from s2p_ext.single_instance import SingleInstance
+from s2p_ext.window import answer_requests_during
 
 from . import __version__
 from .i18n import NOTICE, Translator
@@ -444,6 +445,7 @@ class SimApp:
         ok = ttk.Button(buttons, text=tr("我已了解"), command=accept)
         ok.pack(side="right", padx=(0, 6))
         dialog.protocol("WM_DELETE_WINDOW", dialog.destroy)
+        answer_requests_during(dialog, self._show_requests, self.show_window)
         self._show_dialog(dialog, ok)
         if accepted.get():
             self.settings.notice_accepted = True

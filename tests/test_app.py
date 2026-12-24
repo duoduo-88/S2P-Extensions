@@ -1,6 +1,7 @@
 """Smoke test of the Tk window with a fake S2P connection."""
 
 import gc
+import queue
 import sys
 import tempfile
 import time
@@ -778,6 +779,82 @@ class MacroAppTests(unittest.TestCase):
         self.assertEqual(self.app.macro_list.get(0, "end"), ("Buttons", "Kept", "Stick"))
         self.assertNotIn("尚未存檔", self.app.status_text)
         self.assertEqual(len(self.app.library.load("Kept").steps), 2)
+
+    def test_step_edits_that_could_not_be_saved_are_kept(self):
+        new = Step(77, ("Y",))
+        edits = (
+            ("add", self.app.add_step, lambda steps: steps[:1] + [new] + steps[1:]),
+            ("edit", self.app.edit_step, lambda steps: [new] + steps[1:]),
+            ("move", lambda: self.app.move_step(1), lambda steps: [steps[1], steps[0]] + steps[2:]),
+            ("delete", self.app.delete_steps, lambda steps: steps[1:]),
+        )
+        for label, action, expected in edits:
+            with self.subTest(label):
+                self.app.library.save(Macro("Buttons", [Step(50, ("A",)), Step(60, ("B",))]))
+                self.select("Buttons")
+                wanted = expected(list(self.app.macro.steps))
+                self.app.step_tree.selection_set("0")
+                with patch.object(self.app.library, "save", side_effect=OSError("disk full")), \
+                        patch.object(self.app, "_message"), \
+                        patch.object(self.app, "edit_step_dialog", return_value=new):
+                    action()
+                self.assertIn("Buttons", self.app.status_text)
+                self.assertTrue("not saved" in self.app.status_text or "尚未存檔" in self.app.status_text)
+                self.app.toggle_language()  # rebuilds the window
+                self.select("Stick")        # as a controller trigger does
+                self.select("Buttons")
+                self.assertEqual(self.app.macro.steps, wanted)
+                self.assertEqual(self.app.macro_list.get(0, "end"), ("Buttons", "Stick"))
+                self.app._save_steps()  # the next change that can be saved
+                self.assertEqual(self.app.library.load("Buttons").steps, wanted)
+                self.assertEqual((self.app._unsaved, self.app.status_text), ({}, ""))
+
+    def test_saving_another_macro_keeps_the_unsaved_message(self):
+        self.select("Stick")
+        with patch.object(self.app.library, "save", side_effect=OSError("disk full")), \
+                patch.object(self.app, "_message"):
+            self.app.step_tree.selection_set("0")
+            self.app.move_step(1)
+        self.select("Buttons")
+        self.app.step_tree.selection_set("0")
+        self.app.move_step(1)  # this one can be saved
+        self.assertIn('"Stick" is not saved', self.app.status_text)
+        self.assertEqual(list(self.app._unsaved), ["Stick"])
+
+    def notice_app(self):
+        root, requests = tk.Tk(), queue.SimpleQueue()
+        self.addCleanup(gc.collect)
+        return root, requests, lambda: app_module.MacroApp(
+            root, data_dir=self.data / "fresh", connection_factory=FakeConnection,
+            show_requests=requests, start_hidden=True)
+
+    def test_s2p_can_end_the_tool_while_the_notice_is_open(self):
+        root, requests, start = self.notice_app()
+        root.after(300, lambda: requests.put("exit"))
+        guard = root.after(5000, root.destroy)
+        started = time.monotonic()
+        start()
+        self.assertLess(time.monotonic() - started, 3)
+        root.after_cancel(guard)
+        root.update()  # closes itself, as after "Exit"
+        with self.assertRaises(tk.TclError):
+            root.winfo_exists()
+
+    def test_open_in_s2p_shows_the_notice(self):
+        root, requests, start = self.notice_app()
+        seen = []
+
+        def look():
+            dialog = next(w for w in root.winfo_children() if isinstance(w, tk.Toplevel))
+            seen.append((shown.call_count, dialog.focus_lastfor().winfo_class()))
+            dialog.destroy()
+
+        root.after(300, lambda: requests.put("show"))
+        root.after(1200, look)
+        with patch.object(app_module.MacroApp, "show_window") as shown:
+            start()
+        root.update()
+        self.assertEqual(seen, [(1, "TButton")])
 
     def test_closing_tries_to_save_an_unsaved_recording_again(self):
         self.app._unsaved["Rec"] = Macro("Rec", [Step(10, ("A",))])

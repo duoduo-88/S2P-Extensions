@@ -17,6 +17,7 @@ from s2p_ext import AutoConnection, ExtensionClient, S2PError
 from s2p_ext.help_tip import HelpTip
 from s2p_ext.messages import error_text
 from s2p_ext.single_instance import SingleInstance
+from s2p_ext.window import answer_requests_during
 
 from . import __version__
 from .engine import MacroPlayer, MacroRecorder, TriggerMonitor
@@ -51,7 +52,7 @@ STICK_LABEL = {"left": "左搖桿", "right": "右搖桿"}
 FIELD_LABEL = {"lt": "LT", "rt": "RT", "lx": "左搖桿 X", "ly": "左搖桿 Y", "rx": "右搖桿 X", "ry": "右搖桿 Y"}
 COLORS = {"connected": "#138A36", "connecting": "#D97A00", "rejected": "#C62828"}
 STICK_CLAIM_TIMEOUT = 3.0
-UNSAVED = "錄製內容（{count} 步）尚未存檔，結束工具前請先按「匯出...」保存。"
+UNSAVED = "巨集「{name}」尚未存檔，結束工具前請先按「匯出...」保存。"
 # Steps shorter than the selected game input rate's GAME_INPUT_RATES value may
 # be missed by the game; they are shown in this color.
 SHORT_STEP_COLOR = "#B45309"
@@ -148,7 +149,7 @@ class MacroApp:
         self.library = MacroLibrary(self.data_dir / "macros")
         self.tr = Translator(self.settings.language)
         self.macro = None
-        self._unsaved = {}  # name -> recording whose file could not be written
+        self._unsaved = {}  # name -> macro whose steps could not be saved
         self.recorder = None
         self.player = MacroPlayer(self._send_step, self._release)
         self._player_progress = None
@@ -623,6 +624,7 @@ class MacroApp:
         ok = ttk.Button(buttons, text=tr("我已了解"), command=accept)
         ok.pack(side="right", padx=(0, 6))
         dialog.protocol("WM_DELETE_WINDOW", dialog.destroy)
+        answer_requests_during(dialog, self._show_requests, self.show_window)
         self._show_dialog(dialog, ok)
         if accepted.get():
             self.settings.notice_accepted = True
@@ -767,7 +769,7 @@ class MacroApp:
             if name in self._unsaved:
                 self.macro = self._unsaved[name]
                 if not self._busy():
-                    self._set_status(UNSAVED, count=len(self.macro.steps))
+                    self._set_status(UNSAVED, name=name)
             else:
                 try:
                     self.macro = self.library.load(name)
@@ -872,9 +874,18 @@ class MacroApp:
         self._forget_unsaved(self.macro.name)
         return True
 
+    def _save_steps(self):
+        """Save new or edited steps.  When that fails they are kept for as long
+        as the tool runs, whatever is selected, so they can still be exported."""
+        self._unsaved[self.macro.name] = self.macro
+        saved = self._save_macro()
+        if not saved:
+            self._set_status(UNSAVED, name=self.macro.name)
+        return saved
+
     def _forget_unsaved(self, name):
-        if self._unsaved.pop(name, None) is not None and self._status[:1] and (
-                self._status[0][0] == UNSAVED):
+        if self._unsaved.pop(name, None) is not None and self._status[:1] == (
+                (UNSAVED, {"name": name}),):
             self._set_status()
 
     def _name_taken(self, name):
@@ -938,7 +949,7 @@ class MacroApp:
         name = self._ask_name(self.macro.name)
         if name and name != self.macro.name:
             if self.macro.name in self._unsaved and not self._save_macro():
-                return  # there is no file to rename yet
+                return  # its file does not hold these steps
             try:
                 self.library.rename(self.macro.name, name)
             except (OSError, MacroFormatError) as exc:
@@ -1082,7 +1093,7 @@ class MacroApp:
         step = self.edit_step_dialog(Step(100))
         if step is not None:
             self.macro.steps.insert(position, step)
-            self._save_macro()
+            self._save_steps()
             self.refresh_steps((position,))
 
     def edit_step(self):
@@ -1093,7 +1104,7 @@ class MacroApp:
         step = self.edit_step_dialog(self.macro.steps[index])
         if step is not None:
             self.macro.steps[index] = step
-            self._save_macro()
+            self._save_steps()
             self.refresh_steps((index,))
 
     def delete_steps(self):
@@ -1102,7 +1113,7 @@ class MacroApp:
             return
         for index in reversed(selected):
             del self.macro.steps[index]
-        self._save_macro()
+        self._save_steps()
         self.refresh_steps((min(selected[0], len(self.macro.steps) - 1),))
 
     def move_step(self, offset):
@@ -1114,7 +1125,7 @@ class MacroApp:
             return
         steps = self.macro.steps
         steps[index], steps[target] = steps[target], steps[index]
-        self._save_macro()
+        self._save_steps()
         self.refresh_steps((target,))
 
     def edit_step_dialog(self, step):
@@ -1233,10 +1244,8 @@ class MacroApp:
             self.refresh_macro_list(self.settings.last_macro)
             return
         name = self._unique_name(time.strftime("Rec %Y-%m-%d %H-%M-%S"))
-        self.macro = self._unsaved[name] = Macro(name, steps)
-        # When it cannot be saved it stays in the list, so it can still be
-        # exported; selecting it says that it is not saved.
-        saved = self._save_macro()
+        self.macro = Macro(name, steps)
+        saved = self._save_steps()
         self.refresh_macro_list(name)
         if saved:
             self._set_status("已錄製「{name}」，共 {count} 步", name=name, count=len(steps))

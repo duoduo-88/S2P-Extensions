@@ -129,8 +129,8 @@ EN = {
     "播放完成（{loops} 次）": "Playback finished (passes: {loops})",
     "播放已停止": "Playback stopped",
     "已錄製「{name}」，共 {count} 步": "Recorded \"{name}\" (steps: {count})",
-    "錄製內容（{count} 步）尚未存檔，結束工具前請先按「匯出...」保存。": (
-        "The recording (steps: {count}) is not saved. Choose Export... before the tool closes."
+    "巨集「{name}」尚未存檔，結束工具前請先按「匯出...」保存。": (
+        "The macro \"{name}\" is not saved. Choose Export... before the tool closes."
     ),
     "沒有錄到任何輸入。": "No input was recorded.",
     "錄製中斷：{error}": "Recording interrupted: {error}",
