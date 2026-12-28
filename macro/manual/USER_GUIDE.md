@@ -224,7 +224,7 @@ About 6 means 30 Hz, about 12 means 60 Hz, and all 20 means 144 Hz or more.
 | **Record** says S2P does not allow reading controller state | Check **Allow reading controller state** for this tool in S2P's Extensions window. |
 | **Play** says S2P does not allow this tool to submit input | Check **Allow input** for this tool in S2P. |
 | **Now** shows **No input was recorded.** | Press a button or trigger after selecting **Record**. To record only stick movement, check **Record sticks**. |
-| **Now** says the recording **is not saved** | The macro file could not be written, for example because the disk is full. Select **Export...** and save it somewhere else before you select another macro. |
+| **Now** says a macro **is not saved** | The macro file could not be written, for example because the disk is full. The recording or edited steps are kept while the tool runs. Select **Export...** and save it somewhere else before you close the tool. |
 | The game misses short presses | Lengthen the orange steps (check **Game input rate**), or play at a lower **Speed**. |
 | A repeated button counts as one long press | Increase **Loop gap ms**. |
 | Stick moves are skipped | Another extension tool controls that stick; disable it or remove its stick use. |
